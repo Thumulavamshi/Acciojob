@@ -17,6 +17,8 @@ const UPI = /\b[\w.-]{2,}@[a-z]{2,}\b/gi;
 const CARD = /(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)/g;
 const PHONE = /(?<!\d)(?:\+?91[\s-]?|0)?[6-9](?:[\s-]?\d){9}(?!\d)/g;
 const PIN = /(?<!\d)[1-9]\d{2}\s?\d{3}(?!\d)/g;
+/** Shipment numbers: with one, anyone can look up the address. */
+const AWB = /\bDLV[A-Z0-9]{5,}\b/gi;
 /** House/flat/door numbers: the part of an address that identifies a home. */
 const HOUSE = /(?:\b(?:flat|house|h\.?\s?no|door|plot|shop|room|villa|apt|apartment|block|tower|wing|floor|gali|street|cross|main|makan|ghar)\b|फ्लैट|मकान|घर|प्लॉट|गली|வீடு|கதவு|பிளாட்)\s*(?:no\.?|number|num|नंबर|எண்)?\s*[:#-]?\s*([a-z]?-?\d+[\w/-]*)/giu;
 const HOUSE_BARE = /(?<![\w/])\d{1,4}\s?\/\s?\d{1,4}[a-z]?(?![\w/])/gi;
@@ -46,6 +48,7 @@ export class Masker {
     const k = this.known;
     if (k.address && k.address.length > 5) s = s.replace(new RegExp(escapeRe(k.address), 'giu'), (m) => this.token('ADDRESS', m));
     s = s.replace(EMAIL, (m) => this.token('EMAIL', m)).replace(UPI, (m) => this.token('UPI', m));
+    s = s.replace(AWB, (m) => this.token('AWB', m));
     s = s.replace(PHONE, (m) => this.token('PHONE', m)).replace(CARD, (m) => this.token('CARD', m));
     s = s.replace(PIN, (m) => this.token('PIN', m));
     for (const part of [k.name, ...(k.name?.split(/\s+/) ?? [])]) {

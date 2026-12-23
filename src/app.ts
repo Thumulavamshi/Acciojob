@@ -36,7 +36,7 @@ export async function buildApp({ cfg, db, llm, clock = systemClock, tmsOverrides
   const views = new ConsoleQueries(db, cfg, pilotTenant);
   const webhookPath = `/webhooks/tms/${secrets.sign('tms-webhook').slice(0, 32)}`;
 
-  const http = Fastify({ logger: false, bodyLimit: 32 * 1024, trustProxy: true });
+  const http = Fastify({ logger: false, bodyLimit: 32 * 1024, trustProxy: 1 });
   http.addHook('onSend', async (_req, reply) => {
     reply.header('x-content-type-options', 'nosniff').header('referrer-policy', 'no-referrer').header('x-frame-options', 'SAMEORIGIN');
     reply.header('content-security-policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'self'");

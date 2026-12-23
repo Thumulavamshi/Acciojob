@@ -1,0 +1,61 @@
+# Architecture
+
+One Node service and one Postgres database. A queue broker or separate workers would add moving parts without helping at pilot size: 30 TMS calls a minute is the bottleneck.
+
+```
+            poll (tail page + resumable sweep)      webhook (hint only)
+ TMS  ───────────────────────────────┬──────────────────┘
+  ▲                                  ▼
+  │                              ndrs table ──► outreach (newest first, 8am–9pm)
+  │                                                   │
+  │   outbox (write_ops)                              ▼
+  └──── retries, one per ◄──── agent engine ◄──► chat page / voice / eval hooks
+        minute budget              │  ▲
+                                   ▼  └── model (masked text, classification only)
+                     conversations, messages, timeline ──► ops console (SSE)
+```
+
+| Part | Code |
+|---|---|
+| Agent: understanding, policy, templates | `src/agent`, `src/nlu` |
+| TMS client and outbox | `src/tms` |
+| Conversations, poller, metrics | `src/core` |
+| HTTP routes, voice | `src/app.ts`, `src/http` |
+| Console and chat | `web/src` |
+
+## Decisions worth explaining
+
+**The model proposes, code decides.** Understanding runs local rules first. Only messages the rules can't settle go to the model, which returns a fixed set of fields. A deterministic policy picks the next step and a template supplies the words. A promise of money can't be generated because no generated text is ever sent. The cost: replies are less varied.
+
+**Confirm, then write.** Every TMS change except STOP is read back to the customer first.
+
+**Exactly one booking.** The TMS doesn't prevent double booking; two different keys book two re-attempts. Three layers handle it:
+
+1. The write is stored in `write_ops` before the first HTTP call. Its key is NDR + operation + payload hash, so any retry by any process is the same write.
+2. A partial unique index allows one pending or confirmed re-attempt per NDR, whatever the slot.
+3. The shipment is read before each booking attempt, in case the desk or another system got there first.
+
+There is still a gap of a few hundred milliseconds between that read and the write. Closing it needs a conditional write in the TMS.
+
+**The payload is part of the key.** Reusing a key with a different body returns 200 and the *old* booking. We also compare the returned state with what we asked for.
+
+**A slow TMS never blocks an honest answer.** A write gets 20 seconds in the chat. After that the customer is told it isn't confirmed yet, the outbox keeps retrying, and the agent messages again when it settles. A slot that depends on an address change waits for that change.
+
+**Polling is primary, webhooks are a hint.** Karan said the webhook drops events. New NDRs land on the last page, so each tick reads that first. A full sweep every 30 minutes walks backwards, because rows only move towards page 1. It saves its place and yields when under half the rate budget is left.
+
+**STOP by phone, not parcel.** In the pilot, STOP covers every shipment to that number. Test-hook conversations use shipment-level STOP, because the sandbox gives every generated NDR the same phone.
+
+## Privacy
+
+- A message that contains an address, a landmark or a pincode never goes to the model. Our own parser reads it.
+- In other messages, names, phones, emails and AWBs become placeholders first. Logs go through the same redaction.
+- `test/privacy.test.ts` captures every prompt from the sample conversations and hard cases, and fails if any of this data appears.
+- Test-hook API keys are encrypted at rest (AES-256-GCM).
+- The console shows only the last four digits of a phone number.
+- With voice on, Twilio hears the call and turns it into text, including any address spoken. **Get Legal's approval before enabling it.**
+
+## Known limits
+
+- The webhook payload is undocumented. We look for an `awb` anywhere in it and refetch from the TMS.
+- One shared desk password, with names for the audit trail. Use single sign-on before a full rollout.
+- Live updates are in-process, so a second instance would refresh its browsers only on reload. Background jobs are safe with several instances: one holds a lease.

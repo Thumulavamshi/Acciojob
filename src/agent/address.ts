@@ -34,6 +34,9 @@ export const looksLikeAddress = (t: string) => {
   return (STREETY.test(s) && /\d/.test(s)) || LANDMARKS.some((re) => re.test(s)) && /\d|,/.test(s);
 };
 
+/** Broader than looksLikeAddress, and used only to keep text away from the model, so false alarms are cheap. */
+export const mayHoldAddress = (t: string) => looksLikeAddress(t) || LANDMARKS.some((re) => re.test(asciiDigits(t)));
+
 export interface ParseHints { expecting?: 'address' | 'line1' | 'landmark' | 'pincode' | null }
 
 export function parseAddress(input: string, hints: ParseHints = {}): AddressParse {

@@ -5,7 +5,7 @@ import { parseWhen, type WhenParse } from '../nlu/datetime.js';
 import { detectLanguage, nextLanguage, requestedLanguage, LANGS, type Lang } from '../nlu/language.js';
 import { detectIntents, INTENTS, isBareReply, type Intent } from '../nlu/rules.js';
 import { Masker, type KnownPii } from '../safety/pii.js';
-import { parseAddress, type AddressParse } from './address.js';
+import { mayHoldAddress, parseAddress, type AddressParse } from './address.js';
 import type { Asked, ConvState } from './types.js';
 
 export interface Understanding {
@@ -81,11 +81,10 @@ export async function understand({ text, state, today, pii, llm }: UnderstandInp
     || !!(address.line1 && !busy) || (expecting !== null && address.spans.length > 0 && !busy) || !!(address.pincode && isBareReply(text));
   if (!llm || trivial) return out;
 
-  // The address goes in as a token: legal bars customer addresses from third-party AI.
-  const masker = new Masker(pii);
-  let masked = text;
-  address.spans.forEach((s, i) => { masked = masked.replace(s, `[ADDRESS_${i + 1}]`); });
-  masked = masker.mask(masked);
+  // Legal bars customer addresses from third-party AI. Swapping the address for a token
+  // is only as good as the parser that found it, so these messages stay local entirely.
+  if (address.spans.length || address.pincode || address.badPincode || (expecting && expecting !== 'pincode') || mayHoldAddress(text)) return out;
+  const masked = new Masker(pii).mask(text);
   const cal = Array.from({ length: 8 }, (_, i) => { const d = addDays(today, i); return `${d} ${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][weekday(d)]}${i === 0 ? ' (today)' : i === 1 ? ' (tomorrow)' : ''}`; }).join(', ');
   const pending = state.pending?.map((o) => (o.type === 'reattempt' ? `delivery ${o.date} ${o.slot}` : o.type === 'rto' ? 'return the parcel' : o.type === 'prepaid' ? 'pay online' : 'new address')).join(' + ');
   const res = await llm.extract({
