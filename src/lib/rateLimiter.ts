@@ -1,7 +1,7 @@
 import { sleep } from './clock.js';
 
 export type Priority = 'high' | 'low';
-interface Waiter { resolve: () => void; priority: Priority }
+interface Waiter { resolve: () => void; priority: Priority; cancelled?: (() => boolean) | undefined }
 
 /**
  * Sliding-window limiter: never more than `limit` starts in any `windowMs`.
@@ -27,9 +27,10 @@ export class RateLimiter {
     private wait: (ms: number) => Promise<void> = sleep,
   ) {}
 
-  acquire(priority: Priority = 'high'): Promise<void> {
+  /** `cancelled` lets a caller that gave up leave the queue without spending budget. */
+  acquire(priority: Priority = 'high', cancelled?: () => boolean): Promise<void> {
     return new Promise((resolve) => {
-      const w = { resolve, priority };
+      const w: Waiter = { resolve, priority, cancelled };
       if (priority === 'high') {
         const i = this.queue.findIndex((q) => q.priority === 'low');
         if (i === -1) this.queue.push(w); else this.queue.splice(i, 0, w);
@@ -60,6 +61,7 @@ export class RateLimiter {
     this.pumping = true;
     try {
       while (this.queue.length) {
+        if (this.queue[0]!.cancelled?.()) { this.queue.shift(); continue; }
         const t = this.now();
         if (t < this.blockedUntil) { await this.wait(Math.min(this.blockedUntil - t, 250)); continue; }
         this.trim();

@@ -15,7 +15,7 @@ export type WriteOp =
   | { type: 'opt_out' };
 
 export type WriteResult =
-  | { status: 'ok' }
+  | { status: 'ok'; paymentLink?: string }
   /** The TMS understood and said no (4xx). Retrying won't help; the customer or desk must act. */
   | { status: 'rejected'; httpStatus: number; message: string }
   /** Not confirmed within the reply budget; the outbox keeps trying. */

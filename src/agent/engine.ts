@@ -1,7 +1,7 @@
 import type { Intent } from '../nlu/rules.js';
 import type { LlmClient, LlmUsage } from '../llm/client.js';
 import { bookableDays, checkDate, openSlots, type DateProblem } from './dates.js';
-import { hasHouseNumber } from './address.js';
+import { hasHouseNumber, stripCity } from './address.js';
 import { fmtDate, fmtList, fmtSlot, say, type MsgKey } from './messages.js';
 import type { CaseContext, ConvState, Outcome, Phase, WriteOp, WriteResult } from './types.js';
 import { initialState } from './types.js';
@@ -45,10 +45,17 @@ export function openConversation(c: CaseContext, lang: Lang): TurnResult {
 export function reminderText(c: CaseContext, s: ConvState, today: string, hour: number): string {
   return new Turn(structuredClone(s), c, { today, hour } as AgentPorts).reminder();
 }
-/** Proactive message once a write that was pending finally settles. */
-export function settledText(c: CaseContext, s: ConvState, op: WriteOp, ok: boolean): string {
-  const t = new Turn(structuredClone(s), c, { today: '', hour: 0 } as AgentPorts);
-  return ok ? t.doneText(op) : say('write_failed', s.lang);
+/** A write the customer was told was pending has settled: what to say, and what to ask next. */
+export function onWriteSettled(c: CaseContext, state: ConvState, op: WriteOp, ok: boolean, today: string, hour: number, paymentLink?: string): { state: ConvState; text: string } {
+  const t = new Turn(structuredClone(state), c, { today, hour } as AgentPorts);
+  if (!ok) { t.s.phase = 'handoff'; t.s.handoffReason = `TMS rejected ${op.type}`; t.s.done = t.s.done.filter((x) => x !== op.type); if (op.type === 'reattempt') delete t.s.booked; return { state: t.s, text: say('write_failed', t.s.lang) }; }
+  const done = t.doneText(op, paymentLink);
+  // An address or payment fix alone delivers nothing: still ask for a slot.
+  if ((op.type === 'address' || op.type === 'prepaid') && !t.s.booked && t.s.phase === 'resolved') {
+    t.s.phase = 'open'; t.s.asked = 'when'; t.s.draft = { addressOk: true };
+    return { state: t.s, text: `${done} ${t.question()}` };
+  }
+  return { state: t.s, text: done };
 }
 
 export async function handleMessage(state: ConvState, c: CaseContext, text: string, ports: AgentPorts): Promise<TurnResult> {
@@ -76,7 +83,7 @@ class Turn {
   private dayList() { return fmtList(this.days().map((d) => fmtDate(d, this.s.lang)), this.s.lang); }
   private set(phase: Phase, outcome?: Outcome) { this.s.phase = phase; if (outcome) this.s.outcome = outcome; }
 
-  private question(): string {
+  question(): string {
     const s = this.s;
     switch (s.asked) {
       case 'want': return this.t('ask_want');
@@ -106,9 +113,9 @@ class Turn {
     if (ops.some((o) => o.type === 'rto')) return this.t('confirm_rto');
     return [this.t('confirm_head'), ...ops.map((o) => this.lineFor(o)), this.t('confirm_tail')].join('\n');
   }
-  doneText(o: WriteOp): string {
+  doneText(o: WriteOp, link?: string): string {
     const l = this.s.lang;
-    return o.type === 'reattempt' ? this.t('done_reattempt', { date: fmtDate(o.date, l), slot: fmtSlot(o.slot, l) }) : o.type === 'address' ? this.t('done_address') : o.type === 'prepaid' ? this.t('done_prepaid') : o.type === 'rto' ? this.t('done_rto') : '';
+    return o.type === 'reattempt' ? this.t('done_reattempt', { date: fmtDate(o.date, l), slot: fmtSlot(o.slot, l) }) : o.type === 'address' ? this.t('done_address') : o.type === 'prepaid' ? [this.t('done_prepaid'), link].filter(Boolean).join(' ') : o.type === 'rto' ? this.t('done_rto') : '';
   }
   private propose(ops: WriteOp[]) {
     this.s.pending = ops; this.s.phase = 'confirming'; this.s.asked = 'confirm';
@@ -383,7 +390,7 @@ class Turn {
         d.city = r.city || c.address.city;
       }
       if (!d.landmark && !d.noLandmark) return this.ask('landmark');
-      ops.push({ type: 'address', address: { line1, landmark: d.landmark ?? '', city: d.city, pincode } });
+      ops.push({ type: 'address', address: { line1: stripCity(line1, d.city), landmark: d.landmark ?? '', city: d.city, pincode } });
     }
     if (d.wantsPrepaid && !s.done.includes('prepaid')) ops.push({ type: 'prepaid' });
     if (!s.booked && d.date && d.slot) ops.push({ type: 'reattempt', date: d.date, slot: d.slot, ...(d.note ? { note: d.note } : {}) });
@@ -419,7 +426,7 @@ class Turn {
       }
       s.done.push(op.type);
       if (op.type === 'reattempt') s.booked = { date: op.date, slot: op.slot };
-      if (r.status === 'pending') pending = true; else lines.push(this.doneText(op));
+      if (r.status === 'pending') pending = true; else lines.push(this.doneText(op, r.paymentLink));
     }
     const types = ops.map((o) => o.type);
     // An address or payment fix is the substantive outcome; the slot is part of it.

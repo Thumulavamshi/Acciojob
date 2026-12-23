@@ -78,3 +78,14 @@ export function parseAddress(input: string, hints: ParseHints = {}): AddressPars
 
 /** The courier needs a door/plot number, not just a locality. */
 export const hasHouseNumber = (line1: string) => /\d/.test(line1);
+
+const ALIAS: Record<string, string> = { bangalore: 'bengaluru', bombay: 'mumbai', madras: 'chennai', calcutta: 'kolkata', gurgaon: 'gurugram', mysore: 'mysuru', poona: 'pune', baroda: 'vadodara', trivandrum: 'thiruvananthapuram' };
+const cityKey = (s: string) => { const k = s.toLowerCase().trim(); return ALIAS[k] ?? k; };
+/** India Post districts read oddly to customers: "Bengaluru Urban" is Bengaluru. */
+export const plainCity = (district: string) => district.replace(/\s+(?:urban|rural|city|suburban)$/i, '').trim();
+/** "Flat 4, Koramangala, Bengaluru" with city Bengaluru: the city has its own field, so don't repeat it. */
+export function stripCity(line1: string, city: string): string {
+  const parts = line1.split(',');
+  if (parts.length > 1 && cityKey(parts.at(-1)!) === cityKey(city)) return parts.slice(0, -1).join(',').trim();
+  return line1;
+}
