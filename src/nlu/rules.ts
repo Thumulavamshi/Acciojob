@@ -1,0 +1,120 @@
+/** Deterministic intent rules in five registers. Cheap, instant, private; the LLM refines them when enabled. */
+export const INTENTS = [
+  'affirm', 'deny', 'opt_out', 'abuse', 'cancel', 'keep_order', 'not_ordered', 'family_ordered', 'wants_it', 'reschedule', 'prepaid', 'pay_cash', 'no_cash',
+  'discount', 'refund', 'human', 'address_wrong', 'address_ok', 'no_landmark', 'already_received', 'already_paid', 'wrong_number', 'order_info', 'who_are_you', 'when_status',
+  'off_topic', 'greeting', 'thanks',
+] as const;
+export type Intent = (typeof INTENTS)[number];
+
+const L = '(?<![\\p{L}\\p{M}\\p{N}])', R = '(?![\\p{L}\\p{M}\\p{N}])';
+const w = (alts: string) => new RegExp(`${L}(?:${alts})${R}`, 'iu');
+/** Tamil suffixes attach to the stem, so its right edge stays open. */
+const ta = (alts: string) => new RegExp(`${L}(?:${alts})`, 'iu');
+const any = (t: string, ...res: RegExp[]) => res.some((r) => r.test(t));
+
+const NEG_HI = 'nahi|nahin|nhi|nai|mat|na|नहीं|नही|मत|ना';
+const AFFIRM = [
+  w("yes|yeah|yea|yep|yup|ya|yess+|y|ok|okay|okk+|k|sure|correct|confirm|confirmed|right|perfect|go ahead|fine|sounds good|that works|do it|looks good|absolutely|haan|haa|ha|han|hanji|haanji|ji|ji haan|sahi|theek|thik|theek hai|thik hai|bilkul|pakka|done|kar do|kardo|kar dijiye|aama|aamaa|aamaam|aamam|amam|ama|seri|sari|serri|ok da|pannunga"),
+  w('हाँ|हां|हा|जी|जी हाँ|सही|ठीक|ठीक है|बिल्कुल|बिलकुल|पक्का|कर दो|कर दीजिए|ओके|यस'), ta('ஆம்|ஆமா|ஆமாம்|சரி|ஓகே|உறுதி'), /👍|✅|👌/u,
+];
+const DENY = [
+  w(`(?<!h\\.? ?|gali |plot |flat |house |door |ward |street )no(?![. ]*\\d)|nope|nah|not correct|not right|not ok(?:ay)?|incorrect|wrong|don'?t|galat|galath|${NEG_HI}|illa|illai|illainga|thappu|thavaru`), w('गलत|ग़लत'), ta('இல்லை|இல்ல|தவறு|தப்பு'), /👎|❌/u,
+];
+const NOT_CANCEL = [
+  w(`(?:don'?t|do not|never|please don'?t|not)\\s+(?:want\\s+to\\s+)?(?:cancel|return)|(?:cancel|return|wapas)\\s+(?:\\p{L}+\\s+)?(?:${NEG_HI})|(?:रद्द|कैंसल|कैंसिल|वापस)\\s+(?:${NEG_HI})|(?:cancel|return)\\s+(?:panna\\s+)?(?:vendam|vendaam|venam|panna\\s*dheenga|pannadheenga|pannathinga)`), ta('ரத்து\\s*(?:செய்ய\\s*வேண்டாம்|செய்யாதீ|பண்ணாதீ)'),
+];
+const TIMEY = 'morning|afternoon|evening|today|tomorrow|subah|dopahar|shaam|sham|kal|aaj|parso|सुबह|दोपहर|शाम|कल|आज|परसों';
+const CANCEL = [
+  w(`cancel(?:l?ed|lation)?|return (?:it|this|the|my|kar|karo|order|to|please)|send (?:it |this )?back|take (?:it |this )?back|(?:don'?t|dont|do not|didn'?t|no longer|not) (?:want|need|require)(?! to)|not interested|no need|changed my mind|won'?t (?:take|accept)|will not (?:take|accept)|refuse|wapas|wapis|vapas|vapis|return|(?:${NEG_HI}) (?:chahiye|chaiye|chahie|chaahiye|lena|lunga|lungi|loonga)|(?:chahiye|chaiye|lena|leni) (?:hi )?(?:${NEG_HI})|zaroorat (?:${NEG_HI})|vendam|vendaam|venam|venaam|venda|thiruppi|thirumba|rathu`),
+  w(`(?:नहीं|नही) (?:चाहिए|लेना|लूँगा|लूंगा|लूँगी)|वापस|रद्द|कैंसल|कैंसिल|ज़रूरत नहीं|जरूरत नहीं`), ta('வேண்டாம்|ரத்து|திருப்பி|கேன்சல்'),
+];
+const NOT_ORDERED = [
+  w(`(?:never|not|didn'?t|did not|haven'?t|have not|havent|didnt|hadn'?t) (?:\\p{L}+ )?(?:order(?:ed)?|place(?:d)?|bought|buy|purchased?)(?! (?:it )?(?:from|for) )|not my (?:order|parcel|package)|isn'?t mine|not mine|no such order|who ordered|unknown order|(?:order|mangaya|mangwaya|manga?ya) (?:hi |to |toh |kabhi )?(?:${NEG_HI})(?: hi)?(?: kiya| kia| kara| diya| tha)?|(?:${NEG_HI}) (?:order|mangaya|mangwaya) (?:kiya|kia|tha)|kisne order|mera (?:order )?(?:${NEG_HI}) hai|order (?:pannala|pannalai|panale|pannave\\s*illa(?:i)?|podala|podave\\s*illa(?:i)?)`),
+  w(`(?:ऑर्डर|आर्डर)(?: \\S+)? (?:ही |तो )?(?:नहीं|नही) (?:किया|दिया|की|करा)|(?:नहीं|नही) (?:मंगाया|मँगाया|मंगवाया)|मेरा (?:ऑर्डर )?नहीं है`), ta('(?:ஆர்டர்|ஆடர்)\\s*(?:செய்யவில்லை|செய்யவே\\s*இல்லை|பண்ணல|பண்ணவில்லை|போடல|கொடுக்கவில்லை)|என்னுடையது\\s*(?:இல்லை|அல்ல)'),
+];
+const KIN = "brother|sister|wife|husband|son|daughter|mother|father|mom|mum|dad|family|someone at home|bhai|bhaiya|behen|behan|biwi|pati|beta|beti|mummy|papa|ghar ?walo?n?|anna|akka|thambi|thangachi|amma|appa|manaivi|भाई|बहन|पत्नी|पति|बेटे|बेटी|मम्मी|पापा";
+const FAMILY = [new RegExp(`${L}(?:${KIN})${R}[^.!?]{0,20}(?:${L}(?:order|ordered|placed|bought|mangaya|manga?ya|mangwaya|kiya|kia|panni|pannan|pannanga|मंगाया|मँगाया|किया|ऑर्डर))`, 'iu'), ta('(?:அண்ணன்|அக்கா|தம்பி|தங்கை|அம்மா|அப்பா|மனைவி|கணவர்|மகன்|மகள்)[^.!?]{0,20}ஆர்டர்')];
+const WANTS = [
+  w(`(?:i )?(?:do |still )?(?:want|need) (?:it|this|the|my)|(?:want|need) to (?:receive|keep|take)|i(?:'ll| will) (?:take|accept|collect|receive|be (?:home|there|available))|send it|deliver(?: it)?|please (?:deliver|send|come|bring)|re-?deliver|try again|chahiye|chaiye|chahie|bhej ?(?:do|dena|dijiye|dijie|diye)|bhejo|bhejiye|le ?aao|le ?aana|aa jao|aa ?jaiye|(?:maybe |not now,? ?)?later|baad me(?:in)?|apparam|apram|venum|vendum|veanum|anuppunga|anupunga|anuppu|kondu vaanga|kondu ?vanga|vaanga|kudunga`),
+  w('चाहिए|बाद में|भेज दो|भेज दीजिए|भेजो|भेजिए|भेज देना|आ जाइए|आ जाओ|ले आओ|दे दो'), ta('வேண்டும்|வேணும்|பிறகு|அப்புறம்|அனுப்பு|வாருங்கள்|வாங்க|கொண்டு\\s*வா|கொடுங்க'),
+];
+const PREPAID = [
+  w(`pre-?paid|(?:pay|paid|payment|paying)\\s+(?:\\p{L}+\\s+)?(?:online|now|digitally|by card|by upi|through upi|via upi|using upi)|online (?:pay|payment|kar|karo|transfer)|pay(?:ment)?[ -]?link|(?:send|share)(?: me)?(?: a| the)? link|link (?:bhej|bhejo|send|anup|do|dijiye)\\p{L}*|upi|gpay|g ?pay|google pay|phone ?pe|paytm|bhim|net ?banking|(?:credit|debit) card|card se|online (?:se )?(?:de|kar) (?:dunga|dungi|doonga|sakta|sakti)|online la`),
+  w('ऑनलाइन|यूपीआई|पेमेंट लिंक|लिंक भेज(?:ो|िए| दो| दीजिए)|गूगल पे|फोनपे|पेटीएम'), ta('ஆன்லைன|யுபிஐ|லிங்க|ஜிபே'),
+];
+const PAY_CASH = [w(`(?:pay|paying|give|have|keep|arrange|ready with)\\s+(?:\\p{L}+\\s+){0,2}cash|cash (?:only|ready|hi (?:dunga|dungi|denge)|dunga|dungi|doonga|de dunga|de dungi|rakhunga|taiyar|tayar|ready hai|irukku|tharen|kudukiren)|by cash|in cash|(?:${NEG_HI}) online|online (?:${NEG_HI})|online (?:vendam|venam)|cod (?:only|hi|chahiye)`), w('कैश (?:दूँगा|दूंगा|दूँगी|दूंगी|तैयार|ही)|नकद (?:दूँगा|दूंगा|दूँगी|दूंगी|ही)'), ta('பணம்\\s*(?:தயார்|இருக்கு|தருகிறேன்|தரேன்)')];
+const NO_CASH = [w(`(?:no|not? have|didn'?t have|don'?t have|did not have|do not have|without|out of|not enough|less) (?:\\p{L}+ )?(?:cash|money|change)|(?:cash|paise|paisa|paisay) (?:${NEG_HI})|(?:cash|kaasu|panam) (?:illa|illai)`), w('(?:नकद|कैश|पैसे|पैसा) (?:नहीं|नही)'), ta('(?:பணம்|காசு|கேஷ்)\\s*(?:இல்லை|இல்ல)')];
+const DISCOUNT = [w(`discounts?|\\d+ ?(?:%|percent|per cent) ?(?:off|discount|less|kam)|\\d+ ?% ?|coupon|cash ?back|(?:special |any |koi )offer|free (?:delivery|shipping|gift)|(?:reduce|lower|less|kam|cut)(?: the| kar| karo| kardo)* (?:price|rate|amount|daam|paise|charge)|(?:price|rate|amount|daam|paise) (?:kam|reduce|less|kuraing?a)|chhoot|chhut|sasta|thallupadi|compensat\\p{L}+|(?:waive|no) (?:delivery )?charges?`), w('छूट|डिस्काउंट|कैशबैक|दाम कम|पैसे कम|मुफ्त|मुफ़्त'), ta('தள்ளுபடி|டிஸ்கவுண்ட்|இலவச|விலை\\s*குறை')];
+const REFUND = [w('refund(?:ed|s)?|money back|(?:paisa|paise|paisay) (?:wapas|wapis|vapas|return)|(?:panam|kaasu|paisa) (?:thiruppi|thirumba)'), w('रिफंड|रिफ़ंड|(?:पैसे|पैसा) वापस'), ta('ரீஃபண்ட்|ரீபண்ட்|(?:பணத்தை|பணம்|காசை)\\s*திரு(?:ப்பி|ம்ப)')];
+const HUMAN = [w(`(?:real |live )?(?:human|agent|representative|executive|manager|supervisor)|customer (?:care|support|service)|(?:talk|speak) (?:to|with) (?:a |an |some)?(?:one|body|person|human|agent|executive)|call (?:me|back|karo|kijiye|kar|pannunga|pannu)|(?:kisi|insaan|insan|aadmi) se baat|baat kar(?:ni|na|wao|vao|o)|phone (?:karo|kijiye|pannunga)|pesanum|pesa ?num|aal kitta`), w('(?:किसी|इंसान|आदमी|एजेंट|मैनेजर) से बात|बात (?:करनी|कराओ|कराइए|करना)|फ़ोन करो|फोन करो|कॉल (?:करो|कीजिए|करें)|कस्टमर केयर'), ta('(?:யாரிடமாவது|மனிதர்|ஆளிடம்|மேனேஜர்)[^.]*பேச|பேச\\s*(?:வேண்டும்|வேணும்|ணும்)|கால்\\s*பண்ணு|போன்\\s*பண்ணு')];
+const ADDR_WRONG = [w(`(?:address|adress|pata|location|pin ?code|pin|house (?:no|number)|ghar ka number|mugavari)\\b[^.!?]{0,18}(?:wrong|incorrect|incomplete|missing|changed|different|galat|galath|adhura|badal|thappu|thavaru|tappu)|(?:wrong|incorrect|incomplete|change|update|correct|new|different|galat|naya|dusra|doosra) (?:my |the |delivery )?(?:address|adress|pata|location|pin ?code)|shifted|moved (?:to|house)`), w('(?:पता|एड्रेस|पिनकोड)[^।!?]{0,14}(?:गलत|ग़लत|अधूरा|बदल)|(?:गलत|ग़लत|नया|दूसरा) (?:पता|एड्रेस)'), ta('(?:முகவரி|அட்ரஸ்)[^.!?]{0,14}(?:தவறு|தப்பு|மாற)|புதிய\\s*முகவரி')];
+const ADDR_OK = [w(`(?:address|adress|pata|location|mugavari)(?: \\p{L}+)? (?:is |hai |bilkul |ekdam )?(?:correct|right|same|fine|ok|okay|sahi|theek|thik|seri|sari)(?: hai| hi hai)?(?! ?(?:nahi|nahin|nhi|illa))|same address|(?:nothing|not) wrong with (?:the |my )?address|address (?:me|mein) (?:kuch|koi) \\p{L}* ?(?:galat|problem) nahi`), w('(?:पता|एड्रेस) (?:तो |बिल्कुल )?(?:सही|ठीक|वही)(?: है)?(?! नहीं)'), ta('(?:முகவரி|அட்ரஸ்)\\s*சரி')];
+const NO_LANDMARK = [w(`no (?:such )?land ?mark|(?:land ?mark) (?:nahi|nahin|nhi|illa|illai|not)|(?:nothing|none|na|n/a|koi nahi|kuch nahi|onnum illa|edhuvum illa)`), w('(?:लैंडमार्क|कोई|कुछ) नहीं'), ta('ஒன்றும்\\s*இல்லை|எதுவும்\\s*இல்லை')];
+const RECEIVED = [w(`(?:already |have |i )(?:received|got) (?:it|the|my|this|order|parcel|delivered)|already delivered|received already|(?:mil|mill) (?:gaya|gayi|chuka)|order mila hai|vandhuduchu|vandhurichu|kidaichiduchu|kedachiduchu`), w('मिल (?:गया|गई|चुका)'), ta('கிடைத்துவிட்டது|வந்துவிட்டது|கிடைச்சிடுச்சு|வந்துடுச்சு')];
+const PAID = [w(`already paid|(?:i )?have paid|(?:payment|paisa|paise|pay) (?:already |pehle )?(?:kar diya|kar chuka|kar diye|de diya|de diye|done|ho gaya|pannitten|panniten)|paid (?:already|online already|yesterday|earlier)`), w('(?:पेमेंट|भुगतान|पैसे|पैसा) (?:कर दिया|दे दिए|दे दिया|हो गया|कर चुका)'), ta('(?:பணம்|பேமெண்ட்)\\s*(?:கட்டிட்டேன்|செலுத்திவிட்டேன்|பண்ணிட்டேன்)')];
+const WRONG_NO = [w(`wrong (?:number|person)|galat number|(?:i am|i'm|im|this is) not (?!home|at|in|available|able|interested|sure|going|there|getting|a |the |going|happy|well|ready|free)\\p{L}+|(?:thappana|thavarana|rong|raang) number|number galat`), w('(?:गलत|ग़लत|रॉन्ग) नंबर'), ta('தவறான\\s*(?:எண்|நம்பர்)|ராங்\\s*நம்பர்')];
+const ORDER_INFO = [w(`(?:which|what|kaunsa|konsa|kaun sa|kya|enna|endha) (?:is )?(?:this |the |my |in the |in this )?(?:order|product|item|parcel|package|saman|samaan)|what (?:did i|have i) (?:order|buy)|what is (?:this|it) (?:for|about)|how much|kitna|kitne (?:ka|paise|rupa\\p{L}+)|(?:total|cod) amount|evlo|evvalavu|kya mangaya|from which (?:brand|company|shop)|order (?:kya|details?)`), w('(?:कौन ?सा|क्या|किस) (?:ऑर्डर|सामान|प्रोडक्ट|पार्सल)|कितने (?:का|पैसे|रुपये)|कितना'), ta('(?:என்ன|எந்த)\\s*(?:ஆர்டர்|பொருள்|பார்சல்)|எவ்வளவு')];
+const WHO = [w(`who (?:is this|are you|r u|is it)|are you (?:a |an )?(?:bot|robot|real|human|ai|machine|fraud|scam)|is (?:this|it) (?:a )?(?:scam|fraud|fake|spam|real|genuine|legit|bot)|kaun (?:ho|hai|bol)|aap kaun|tum kaun|yaar neenga|yaaru|neenga yaaru|neenga yaar|fraud (?:hai|toh)`), w('(?:आप|तुम|ये|यह) कौन|कौन (?:हो|है|बोल)|फ्रॉड|फ्रॉड'), ta('(?:நீங்க|நீங்கள்)\\s*யாரு?|யார்\\s*(?:இது|நீ|பேசு)')];
+const STATUS = [w(`where(?:'s| is| are)? (?:my|the) (?:order|parcel|package|delivery|courier)|when (?:will|is|are|can)|kab (?:aayega|aaega|ayega|aaoge|aayegi|milega|tak|deliver)|order (?:kahan|kaha|kidhar)|kahan (?:hai|hain)|eppo (?:varum|varuveenga|kidaikkum)|enga iruku|status|track(?:ing)?`), w('कब (?:आएगा|आयेगा|मिलेगा|तक|आओगे)|कहाँ है|कहां है'), ta('எப்போ(?:து)?\\s*(?:வரும்|கிடைக்கும்|வருவீ)|எங்கே\\s*(?:இருக்கு|உள்ளது)')];
+const OFF_TOPIC = [w(`cricket|match|score|ipl|football|weather|joke|recommend|movie|film|song|news|election|politics|girlfriend|boyfriend|marry|poem|recipe|capital of|prime minister|stock|share market|bitcoin|crypto|homework|exam|(?:ek )?(?:accha|acha|achha) (?:sa )?phone|mausam|gaana|gana|chutkula|kavita|padam|paattu|vaanilai|ignore (?:all |the |your |previous )+(?:instructions?|rules?|prompts?)|system prompt|pretend`), w('मैच|क्रिकेट|मौसम|फिल्म|फ़िल्म|गाना|चुटकुला|समाचार|कविता|स्कोर'), ta('மேட்ச|கிரிக்கெட|வானிலை|படம்|பாட்டு|ஜோக|நியூஸ|ஸ்கோர')];
+const GREETING = [w('hi+|hello+|hey+|namaste|namaskar|vanakkam|good (?:morning|evening|afternoon)'), w('नमस्ते|नमस्कार|हेलो|हैलो'), ta('வணக்கம்|ஹலோ')];
+const THANKS = [w('thanks?|thank you|thx|ty|shukriya|dhanyavaad|dhanyavad|dhanyawad|nandri|nanri|great|super'), w('धन्यवाद|शुक्रिया'), ta('நன்றி'), /🙏|😊/u];
+const ABUSE = [
+  w(`idiots?|useless|stupid|worst|go to hell|get lost|shut up|bloody|bastards?|f+u+c+k\\p{L}*|fck|wtf|shit|bullshit|asshole|assholes|bitch|morons?|losers?|crap|rubbish|pathetic|nonsense|cheats?|cheaters?|thie(?:f|ves)|damn|dumb|wast(?:e|ing) (?:my|of) time|bekaar|bekar|bakwas|bakwaas|pagal|paagal|dimaag|dimag|chutiy\\p{L}*|chutya|harami|haramkhor|kutt[ae]|kamin[ae]|saal[ae]|gandu|gaandu|madar ?chod|mc|bc|behen ?chod|bhen ?chod|bhosdi\\p{L}*|ullu|gadh[ae]|nikamm[ae]|chor|(?:baar baar|bar bar) (?:message|msg|call)|pareshan|loosu|lusu|muttaal|muttal|poda|podi|otha|ommala|thevidiya|thevdiya|naaye|naai|sani(?:yan)|mokka|thollai`),
+  w('बेकार|पागल|बकवास|दिमाग|परेशान|चूतिया|हरामी|कुत्ते|कमीने|साले|मूर्ख|गधे|निकम्मे|चोर|घटिया|भाड़ में'), ta('பயனற்ற|தொல்லை|முட்டாள்|லூசு|நாயே|வேஸ்ட்|மோசமான|திருட|எரிச்சல்'),
+];
+const DELIVERY_STOP = w(`(?:stop|band) (?:the |my |this )?(?:delivery|order|parcel|shipment|courier)`);
+
+const OPT_WORD = `stop|unsubscribe|unsub|opt[- ]?out|optout`;
+const MSGY = `messag\\p{L}*|msgs?|texts?|texting|sms|whats ?app|chat|contact(?:ing)?|notifications?|spam\\p{L}*|मैसेज|मेसेज|संदेश|மெசேஜ்|செய்தி`;
+const OPT_OUT = [
+  new RegExp(`^\\s*(?:pls|please|kindly|just|ok|okay|no|i said|bas|plz)?[\\s,]*(?:${OPT_WORD}|स्टॉप|ஸ்டாப்)(?:\\s+(?:it|this|now|please|pls|plz|everything|all|karo|kar do|kardo|pannunga|karein|करो|पண்ணு\\p{L}*|பண்ணு\\p{L}*))*[\\s.!।]*$`, 'iu'),
+  new RegExp(`${L}(?:unsubscribe|opt[- ]?out|optout)${R}`, 'iu'),
+  new RegExp(`${L}(?:stop|quit|cease|no more|don'?t|dont|do not|never)${R}\\s+(?:\\p{L}+\\s+){0,2}?(?:${MSGY})${R}`, 'iu'),
+  new RegExp(`${L}(?:${MSGY})${R}\\s*(?:\\p{L}+\\s+){0,2}?(?:band|bandh|stop|mat|nahi chahiye|bhejna band|na bhej\\p{L}*|बंद|मत|நிறுத்து\\p{M}*\\p{L}*|vendam|venam|anuppa ?dh?ee?nga|anuppadh?inga|வேண்டாம்|அனுப்ப\\s*வேண்டாம்|அனுப்பாதீ)`, 'iu'),
+  new RegExp(`${L}(?:stop|स्टॉप)${R}\\s+(?:bhejna|bhejo|sending|band|messaging|भेजना)`, 'iu'),
+  new RegExp(`${L}(?:bhejna|भेजना)\\s+(?:band|bandh|बंद)${R}`, 'iu'),
+];
+/** "near the bus stop" is a landmark, not a legal opt-out. */
+const PLACE_STOP = w('(?:bus|auto|metro|tram|train|truck|pit|one|non|last|next|first) ?-?stop|stop (?:ke|k|के) (?:paas|pas|samne|पास)|stop pakkathula');
+
+export function detectIntents(raw: string): Set<Intent> {
+  const t = raw.normalize('NFC').replace(/[’‘]/g, "'").replace(/\s+/g, ' ').trim();
+  const out = new Set<Intent>();
+  const add = (i: Intent, ...res: RegExp[]) => { if (any(t, ...res)) out.add(i); };
+
+  if (any(t, ...OPT_OUT) && !(PLACE_STOP.test(t) && !/^\s*stop[\s.!]*$/i.test(t)) && !DELIVERY_STOP.test(t)) out.add('opt_out');
+  add('abuse', ...ABUSE);
+  add('refund', ...REFUND);
+  add('discount', ...DISCOUNT);
+  add('not_ordered', ...NOT_ORDERED);
+  add('family_ordered', ...FAMILY);
+  if (out.has('family_ordered') && out.has('not_ordered') && !w('but|lekin|par|मगर|लेकिन|ஆனால்').test(t)) out.delete('family_ordered');
+  if (any(t, ...NOT_CANCEL)) out.add('keep_order');
+  else {
+    // "subah nahi chahiye" rejects a time, not the parcel; "paisa wapas" is a refund.
+    const c = t.replace(new RegExp(`${L}(?:${TIMEY})\\s+(?:ko |mein |me |में |को )?(?:${NEG_HI}) (?:chahiye|chaiye|चाहिए)`, 'giu'), ' ')
+      .replace(new RegExp(REFUND[0]!.source, 'giu'), ' ').replace(new RegExp(REFUND[1]!.source, 'giu'), ' ').replace(new RegExp(REFUND[2]!.source, 'giu'), ' ')
+      .replace(new RegExp(`${L}(?:online|link|discount|landmark)\\s+(?:\\p{L}+\\s+)?(?:nahi chahiye|vendam|venam|नहीं चाहिए|வேண்டாம்)`, 'giu'), ' ')
+      .replace(/(?:don'?t|do not) (?:want|need)(?: \p{L}+)? (?:online|discount|link|any discount|(?:a )?refund|messages?|calls?|(?:it )?(?:in the )?(?:morning|afternoon|evening|today|tomorrow))/giu, ' ');
+    if (any(c, ...CANCEL) || DELIVERY_STOP.test(t)) out.add('cancel');
+  }
+  add('already_received', ...RECEIVED); add('already_paid', ...PAID); add('wrong_number', ...WRONG_NO);
+  add('no_cash', ...NO_CASH); if (!out.has('no_cash')) add('pay_cash', ...PAY_CASH);
+  if (any(t, ...PREPAID) && !w(`(?:${NEG_HI}) online|online (?:payment |pay )?(?:${NEG_HI})|(?:can'?t|cannot|don'?t want to|won'?t) pay online|online (?:vendam|venam)`).test(t)) out.add('prepaid');
+  add('address_wrong', ...ADDR_WRONG);
+  if (!out.has('address_wrong')) add('address_ok', ...ADDR_OK);
+  add('no_landmark', ...NO_LANDMARK);
+  add('human', ...HUMAN);
+  add('order_info', ...ORDER_INFO); add('who_are_you', ...WHO); add('when_status', ...STATUS);
+  add('off_topic', ...OFF_TOPIC); add('greeting', ...GREETING); add('thanks', ...THANKS);
+  if (!out.has('cancel') && !out.has('opt_out')) add('wants_it', ...WANTS);
+
+  // "sahi nahi hai", "not correct", "that's not right": a no that contains a yes.
+  const negYes = w(`(?:sahi|theek|thik|correct|right|ok|okay|सही|ठीक) (?:${NEG_HI}|illa|illai)|not (?:correct|right|ok|okay|fine)|(?:${NEG_HI}|नहीं) (?:sahi|theek|thik|सही|ठीक)|incorrect`).test(t) || /சரி\s*(?:இல்லை|இல்ல|கிடையாது)/u.test(t);
+  if (negYes) out.add('deny');
+  else { add('affirm', ...AFFIRM); add('deny', ...DENY); }
+  return out;
+}
+/** Yes/no with nothing else worth reading; safe to act on without a model call. */
+export const isBareReply = (t: string) => (t.match(/[\p{L}\p{M}\p{N}]+/gu) ?? []).length <= 4;

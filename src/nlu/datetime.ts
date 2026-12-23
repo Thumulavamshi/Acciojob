@@ -28,14 +28,16 @@ const TOMORROW = [w('tomorrow|tomorow|tommorow|tommorrow|tomorrw|tmrw|tmrow|tmr|
 const TODAY = [w('today|2day|tonight|aaj|aj|आज|inniku|innikku|innaiku|innaikku|inaiku|indru|indraikku'), w('இன்று|இன்னைக்கு|இன்னிக்கு|இன்றைக்கு', true)];
 
 const WEEKDAYS: RegExp[] = [
-  w('sunday|sun|itwar|ravivar|raviwar|रविवार|इतवार|nyayiru|gnayiru|nyaayiru|ஞாயிறு|ஞாயிற்றுக்கிழமை|sundey'),
-  w('monday|mon|somvar|somwar|सोमवार|thingal|tingal|திங்கள்|திங்கட்கிழமை|திங்கள்கிழமை'),
-  w('tuesday|tue|tues|mangalvar|mangalwar|मंगलवार|sevvai|sevvaai|செவ்வாய்|செவ்வாய்க்கிழமை'),
-  w('wednesday|wed|budhvar|budhwar|बुधवार|budhan|puthan|புதன்|புதன்கிழமை'),
-  w('thursday|thu|thur|thurs|guruvar|guruwar|veervar|गुरुवार|बृहस्पतिवार|vyazhan|viyazhan|வியாழன்|வியாழக்கிழமை'),
-  w('friday|fri|shukravar|shukrawar|shukrvar|शुक्रवार|velli|வெள்ளி|வெள்ளிக்கிழமை'),
-  w('saturday|sat|shanivar|shaniwar|शनिवार|sani|சனி|சனிக்கிழமை'),
+  w('sunday|sun|itwar|ravivar|raviwar|रविवार|इतवार|nyayiru|gnayiru|nyaayiru|sundey'),
+  w('monday|mon|somvar|somwar|सोमवार|thingal|tingal'),
+  w('tuesday|tue|tues|mangalvar|mangalwar|मंगलवार|sevvai|sevvaai'),
+  w('wednesday|wed|budhvar|budhwar|बुधवार|budhan|puthan'),
+  w('thursday|thu|thur|thurs|guruvar|guruwar|veervar|गुरुवार|बृहस्पतिवार|vyazhan|viyazhan'),
+  w('friday|fri|shukravar|shukrawar|shukrvar|शुक्रवार|velli'),
+  w('saturday|sat|shanivar|shaniwar|शनिवार|sani'),
 ];
+/** Stems without the final pulli, so any case ending matches. */
+const TA_WEEKDAYS = ['ஞாயி', 'திங்க', 'செவ்வா', 'புதன', 'வியாழ', 'வெள்ளி', 'சனி'].map((x) => w(x, true));
 const MONTHS: RegExp[] = [
   'jan(?:uary)?|जनवरी|ஜனவரி', 'feb(?:ruary)?|फरवरी|பிப்ரவரி', 'mar(?:ch)?|मार्च|மார்ச்', 'apr(?:il)?|अप्रैल|ஏப்ரல்', 'may|मई|மே', 'june?|जून|ஜூன்',
   'july?|जुलाई|ஜூலை', 'aug(?:ust)?|अगस्त|ஆகஸ்ட்', 'sep(?:t(?:ember)?)?|सितंबर|सितम्बर|செப்டம்பர்', 'oct(?:ober)?|अक्टूबर|அக்டோபர்', 'nov(?:ember)?|नवंबर|नवम्बर|நவம்பர்', 'dec(?:ember)?|दिसंबर|दिसम्बर|டிசம்பர்',
@@ -134,10 +136,10 @@ export function parseWhen(input: string, today: string): WhenParse {
 
   let m = t.match(/(?:in|after)\s+(\d{1,2})\s+days?|(\d{1,2})\s*(?:din|दिन|naal|நாள்)\s*(?:ke\s*)?(?:baad|mein|me|में|बाद|kazhichu|kalichu|la|கழித்து)/iu);
   if (m) add(addDays(today, +(m[1] ?? m[2])!));
-  if (/\bnext week\b|agle hafte|अगले हफ्ते|adutha vaaram|அடுத்த வாரம்/iu.test(t) && !WEEKDAYS.some((re) => re.test(t))) add(addDays(today, ((8 - weekday(today)) % 7) || 7));
+  if (/\bnext week\b|agle hafte|अगले हफ्ते|adutha vaaram|அடுத்த வாரம்/iu.test(t) && ![...WEEKDAYS, ...TA_WEEKDAYS].some((re) => re.test(t))) add(addDays(today, ((8 - weekday(today)) % 7) || 7));
 
   WEEKDAYS.forEach((re, dow) => {
-    if (!affirmed(t, re)) return;
+    if (!affirmed(t, re) && !affirmed(t, TA_WEEKDAYS[dow]!)) return;
     let ahead = (dow - weekday(today) + 7) % 7 || 7;
     if (/\bnext\s+(?:sun|mon|tue|wed|thu|fri|sat)/i.test(t) && ahead < 7 && weekday(addDays(today, ahead)) > weekday(today) && dow !== 0) ahead += 7;
     add(addDays(today, ahead));
