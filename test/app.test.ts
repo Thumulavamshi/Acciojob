@@ -133,6 +133,11 @@ describe('ops desk', () => {
     const { chat_token, id } = await open(); for (let i = 0; i < 2; i++) await post(`/api/chat/${chat_token}/messages`, { text: 'tomorrow evening', client_id: 'c1' });
     expect((await db.query(`SELECT 1 FROM messages WHERE conversation_id=$1 AND sender='customer'`, [id])).length).toBe(1);
   });
+  it('a forged X-Forwarded-For does not dodge the sign-in limit', async () => {
+    await app.http.close(); await make({ OPS_PASSWORD: 'correct horse' }); const codes: number[] = [];
+    for (let i = 0; i < 10; i++) codes.push((await post('/api/ops/login', { name: 'F', password: 'no' }, { 'x-forwarded-for': `10.0.0.${i}, 203.0.113.9` })).status);
+    expect(codes.at(-1)).toBe(429);
+  });
   it('needs the password', async () => {
     await app.http.close(); await make({ OPS_PASSWORD: 'correct horse' }); expect((await get('/api/ops/metrics')).status).toBe(401); expect((await post('/api/ops/login', { name: 'F', password: 'no' })).status).toBe(401);
     const l = await post('/api/ops/login', { name: 'Fatima', password: 'correct horse' }), cookie = String(l.headers['set-cookie']).split(';')[0]!;
