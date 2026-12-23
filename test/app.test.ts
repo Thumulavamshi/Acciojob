@@ -129,6 +129,11 @@ describe('ops desk', () => {
     expect((await get(`/api/ops/conversations?q=${n.awb}`)).body.total).toBe(1);
     const d = await get(`/api/ops/conversations/${id}`); expect(JSON.stringify(d.body)).not.toContain(n.customer.phone); expect(d.body.timeline.map((t: any) => t.type)).toContain('reattempt_scheduled');
   });
+  it('counts AI use, sends it no address, and works without it', async () => {
+    let seen = ''; await app.http.close();
+    app = await buildApp({ cfg: loadConfig({ NODE_ENV: 'test', TMS_BASE_URL: tms.url, TMS_API_KEY: 'aikey', TMS_RATE_LIMIT_PER_MIN: '1000' }), db, clock, tmsOverrides: { attemptTimeoutMs: 300, baseBackoffMs: 5 }, llm: { model: 'fake', extract: async (r) => { seen += r.user; return { value: r.schema.parse({ language: 'en', intents: ['reschedule'], delivery_date: null, slot: 'evening' }), usage: { model: 'fake', inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, latencyMs: 1, costInr: 0 } }; } } });
+    const { id, n } = await open(); await app.convs.receive(id, 'whenever I am back from office would suit me'); expect((await get('/api/ops/metrics')).body.cost.llm_reads).toBe(1); expect(seen).not.toContain(n.address.line1);
+  });
   it('a retried chat message is processed once', async () => {
     const { chat_token, id } = await open(); for (let i = 0; i < 2; i++) await post(`/api/chat/${chat_token}/messages`, { text: 'tomorrow evening', client_id: 'c1' });
     expect((await db.query(`SELECT 1 FROM messages WHERE conversation_id=$1 AND sender='customer'`, [id])).length).toBe(1);

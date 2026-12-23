@@ -17,7 +17,6 @@
     "eval": "tsx eval/run.ts"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.25.0",
     "@electric-sql/pglite": "^0.6.4",
     "@fastify/static": "^11.0.0",
     "fastify": "^5.12.10",

@@ -15,9 +15,17 @@ const Env = z.object({
   TMS_API_KEY: z.string().optional(),
   TMS_RATE_LIMIT_PER_MIN: int(28),
 
-  ANTHROPIC_API_KEY: z.string().optional(),
   LLM_ENABLED: bool(true),
-  LLM_MODEL: z.string().default('claude-opus-5-6'),
+  /** Free key from console.groq.com. Each model has its own quota, so the second is a real backup. */
+  GROQ_API_KEY: z.string().optional(),
+  GROQ_MODELS: z.string().default('openai/gpt-oss-120b,openai/gpt-oss-20b'),
+  GROQ_BASE_URL: z.string().url().default('https://api.groq.com/openai/v1'),
+  /** Optional backup from aistudio.google.com. On the free tier, Google's reviewers may read inputs. */
+  GEMINI_API_KEY: z.string().optional(),
+  GEMINI_MODELS: z.string().default('gemini-3.5-flash-lite'),
+  GEMINI_BASE_URL: z.string().url().default('https://generativelanguage.googleapis.com/v1beta/openai'),
+  /** 0 on free tiers. Set it after moving to a paid plan so cost per rescue stays true. */
+  LLM_INR_PER_MTOK: z.coerce.number().default(0),
   LLM_TIMEOUT_MS: int(8_000),
 
   /** Turns on /api/eval/*. Off by default: these routes bypass ops login. */
@@ -52,7 +60,7 @@ export type Config = z.output<typeof Env>;
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   // An empty value in a .env file means "not set".
-  const r = Env.safeParse(Object.fromEntries(Object.entries(env).filter(([, v]) => v !== '')));
+  const r = Env.safeParse(Object.fromEntries(Object.entries({ ...env, PUBLIC_BASE_URL: env.PUBLIC_BASE_URL || env.RENDER_EXTERNAL_URL }).filter(([, v]) => v !== '' && v !== undefined)));
   if (!r.success) throw new Error(`Invalid configuration: ${r.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`);
   if (r.data.NODE_ENV === 'production') {
     const missing = (['APP_SECRET', 'OPS_PASSWORD'] as const).filter((k) => !r.data[k]);

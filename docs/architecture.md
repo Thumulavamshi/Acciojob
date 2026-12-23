@@ -45,10 +45,13 @@ There is still a gap of a few hundred milliseconds between that read and the wri
 
 **STOP by phone, not parcel.** In the pilot, STOP covers every shipment to that number. Test-hook conversations use shipment-level STOP, because the sandbox gives every generated NDR the same phone.
 
+**Free AI with failover.** Groq answers first, using two models with separate quotas. If both are out of quota or down, Gemini takes over when it has a key, then rules alone. An endpoint that refuses rests until its quota returns. We use one account per provider: Groq's policy bans extra accounts for more quota.
+
 ## Privacy
 
 - A message that contains an address, a landmark or a pincode never goes to the model. Our own parser reads it.
 - In other messages, names, phones, emails and AWBs become placeholders first. Logs go through the same redaction.
+- Groq says it doesn't keep inputs by default. **Google's free tier lets reviewers read them**, so Gemini is off unless a key is set. Don't use the free tier for a real pilot.
 - `test/privacy.test.ts` captures every prompt from the sample conversations and hard cases, and fails if any of this data appears.
 - Test-hook API keys are encrypted at rest (AES-256-GCM).
 - The console shows only the last four digits of a phone number.

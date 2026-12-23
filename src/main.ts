@@ -3,12 +3,12 @@ import { loadConfig } from './config.js';
 import { migrate, openDb } from './db/client.js';
 import { MIGRATIONS } from './db/schema.js';
 import { logger } from './lib/logger.js';
-import { ClaudeClient } from './llm/client.js';
+import { llmFromConfig } from './llm/client.js';
 
 const cfg = loadConfig();
 const db = await openDb({ ...(cfg.DATABASE_URL ? { url: cfg.DATABASE_URL } : {}), dataDir: cfg.DATA_DIR });
 await migrate(db, MIGRATIONS);
-const llm = cfg.LLM_ENABLED && cfg.ANTHROPIC_API_KEY ? new ClaudeClient(cfg.ANTHROPIC_API_KEY, cfg.LLM_MODEL, cfg.LLM_TIMEOUT_MS) : undefined;
+const llm = llmFromConfig(cfg);
 const app = await buildApp({ cfg, db, llm });
 await app.http.listen({ port: cfg.PORT, host: cfg.HOST });
 app.worker.start();

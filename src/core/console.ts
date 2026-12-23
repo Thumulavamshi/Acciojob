@@ -75,9 +75,9 @@ export class ConsoleQueries {
       this.db.query(`SELECT lang AS key, count(*) AS contacted, count(*) FILTER (WHERE EXISTS (SELECT 1 FROM write_ops w WHERE w.tenant_id=c.tenant_id AND w.ndr_id=c.ndr_id AND w.type='reattempt' AND w.status='ok')) AS rescued
          FROM conversations c WHERE tenant_id=$1 AND channel='web' AND last_customer_at IS NOT NULL GROUP BY 1 ORDER BY 2 DESC`, t),
       this.db.query(`SELECT outcome AS key, count(*) AS n FROM conversations WHERE tenant_id=$1 AND channel='web' AND outcome IS NOT NULL GROUP BY 1 ORDER BY 2 DESC`, t),
-      this.db.query<{ llm: number; msgs: number }>(`SELECT (SELECT COALESCE(sum(l.cost_inr),0) FROM llm_calls l JOIN conversations c ON c.id=l.conversation_id WHERE c.tenant_id=$1 AND c.channel='web') AS llm, (SELECT count(*) FROM messages m JOIN conversations c ON c.id=m.conversation_id WHERE c.tenant_id=$1 AND c.channel='web' AND m.sender<>'customer') AS msgs`, t),
+      this.db.query<{ llm: number; reads: number; msgs: number }>(`SELECT (SELECT count(*) FROM llm_calls l JOIN conversations c ON c.id=l.conversation_id WHERE c.tenant_id=$1 AND c.channel='web') AS reads, (SELECT COALESCE(sum(l.cost_inr),0) FROM llm_calls l JOIN conversations c ON c.id=l.conversation_id WHERE c.tenant_id=$1 AND c.channel='web') AS llm, (SELECT count(*) FROM messages m JOIN conversations c ON c.id=m.conversation_id WHERE c.tenant_id=$1 AND c.channel='web' AND m.sender<>'customer') AS msgs`, t),
       this.db.query<{ status: string; n: number }>('SELECT status, count(*) AS n FROM write_ops WHERE tenant_id=$1 GROUP BY 1', t)]);
     const llm = Number(cost[0]!.llm), channel = cost[0]!.msgs * this.cfg.CHANNEL_COST_INR, rescued = Number(a!.rescued);
-    return { ...a, byReason, byLang, byOutcome, writes: Object.fromEntries(wr.map((w) => [w.status, w.n])), cost: { llm_inr: llm, channel_inr: channel, per_rescue_inr: rescued ? (llm + channel) / rescued : null, channel_rate_inr: this.cfg.CHANNEL_COST_INR } };
+    return { ...a, byReason, byLang, byOutcome, writes: Object.fromEntries(wr.map((w) => [w.status, w.n])), cost: { llm_inr: llm, llm_reads: Number(cost[0]!.reads), channel_inr: channel, per_rescue_inr: rescued ? (llm + channel) / rescued : null, channel_rate_inr: this.cfg.CHANNEL_COST_INR } };
   }
 }

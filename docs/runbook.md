@@ -2,20 +2,32 @@
 
 ## Deploy on Render
 
-1. Make the repository public.
-2. In Render, choose **New → Blueprint** and pick this repository. `render.yaml` creates the web service and Postgres.
-3. Fill in the values it asks for:
-   - `TMS_API_KEY`: create one with the command below.
-   - `OPS_PASSWORD`: the desk's sign-in password.
-   - `PUBLIC_BASE_URL`: the service's https address. Turns on the TMS webhook.
-   - `ANTHROPIC_API_KEY`: optional. Without it the agent runs on rules alone.
-4. Open `/readyz`. It should return `{"ok":true}`.
+1. Get a TMS key. Run one of these and copy `api_key` from the reply.
 
-```bash
-curl -X POST https://d2fx6o52qv8n2b.cloudfront.net/v1/sandbox/tenants -H 'content-type: application/json' -d '{"name":"my-pilot"}'
-```
+   Mac, Linux or Git Bash:
 
-Use a plan that doesn't sleep. On a sleeping instance, polling and reminders stop. Any host that runs a Dockerfile works too.
+   ```bash
+   curl -X POST https://d2fx6o52qv8n2b.cloudfront.net/v1/sandbox/tenants -H 'content-type: application/json' -d '{"name":"my-pilot"}'
+   ```
+
+   Windows PowerShell:
+
+   ```powershell
+   Invoke-RestMethod -Method Post -Uri https://d2fx6o52qv8n2b.cloudfront.net/v1/sandbox/tenants -ContentType application/json -Body '{"name":"my-pilot"}'
+   ```
+
+2. Get a free AI key at https://console.groq.com/keys. Optional: without it the agent runs on rules alone.
+3. In Render, choose **New → Blueprint**, connect GitHub and pick this repository. `render.yaml` creates the web service and the database.
+4. Fill in the values it asks for:
+   - `TMS_API_KEY`: from step 1.
+   - `OPS_PASSWORD`: any strong password you choose. The desk signs in with it.
+   - `GROQ_API_KEY`: from step 2, or leave it empty.
+   - `GEMINI_API_KEY`: optional backup. On Google's free tier, reviewers may read what is sent.
+5. When the deploy finishes, open the service's address and sign in. The TMS webhook registers itself.
+
+**Free plan limits.** The service sleeps after 15 minutes without visitors and takes about a minute to wake. While it sleeps, polling and reminders stop. The free database expires 30 days after it is created. Before grading, either switch the web service to a paid plan or have an uptime monitor open `/healthz` every 10 minutes.
+
+**Is the AI working?** Send a vague message such as "whenever I'm back from office". On the Metrics page, "AI, messages read" should go up. If it stays at 0, look for "llm" in Render's logs.
 
 ## Check the test hooks
 
