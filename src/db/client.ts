@@ -23,7 +23,9 @@ export async function openDb(opts: { url?: string; dataDir?: string }): Promise<
     pg.types.setTypeParser(DATE_OID, asText);
     pg.types.setTypeParser(BIGINT_OID, Number);
     pg.types.setTypeParser(NUMERIC_OID, Number);
-    const local = /@(localhost|127\.0\.0\.1)|sslmode=disable/.test(opts.url);
+    // Private network hosts ("db", "dpg-abc-a", "x.railway.internal") usually have no TLS.
+    const host = new URL(opts.url).hostname;
+    const local = /^(127\.0\.0\.1|[^.]+|.*\.internal)$/.test(host) || /sslmode=disable/.test(opts.url);
     const pool = new pg.Pool({ connectionString: opts.url, max: 10, ssl: local ? undefined : { rejectUnauthorized: !/sslmode=no-verify/.test(opts.url) } });
     pool.on('error', () => { /* idle client dropped; the pool replaces it */ });
     const wrap = (c: pg.Pool | pg.PoolClient): Queryable => ({ query: async (s, p) => (await c.query(s, p as unknown[])).rows as never });

@@ -64,6 +64,7 @@ export class ConsoleQueries {
           EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id=c.id AND m.sender IN ('agent','ops')) AS contacted
         FROM conversations c JOIN ndrs n ON n.tenant_id=c.tenant_id AND n.ndr_id=c.ndr_id WHERE c.tenant_id=$1 AND c.channel='web')
        SELECT (SELECT count(*) FROM ndrs WHERE tenant_id=$1) AS total, count(*) FILTER (WHERE contacted) AS contacted, count(*) FILTER (WHERE last_customer_at IS NOT NULL) AS replied,
+        count(*) FILTER (WHERE EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id=c.id AND m.client_id LIKE 'sim-%')) AS simulated,
         count(*) FILTER (WHERE status='resolved') AS resolved, count(*) FILTER (WHERE rescued) AS rescued, count(*) FILTER (WHERE outcome='rto') AS rto, count(*) FILTER (WHERE status='needs_ops') AS needs_ops,
         count(*) FILTER (WHERE status='opted_out') AS opted_out, count(*) FILTER (WHERE status='human') AS human, count(*) FILTER (WHERE status='resolved' AND NOT EXISTS (SELECT 1 FROM timeline tl WHERE tl.conversation_id=c.id AND tl.type='human_took_over')) AS resolved_by_agent,
         percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM resolved_at - created_at)) FILTER (WHERE status='resolved') AS median_resolve_s,

@@ -24,6 +24,7 @@ export interface CallOpts { priority?: Priority; deadline?: number; signal?: Abo
 
 /** One limiter per API key for the whole process: the TMS counts per key, not per client object. */
 const limiters = new Map<string, RateLimiter>();
+export const resetLimiters = () => limiters.clear();
 export function limiterFor(key: string, perMin: number): RateLimiter {
   const id = stableHash(key);
   let l = limiters.get(id);

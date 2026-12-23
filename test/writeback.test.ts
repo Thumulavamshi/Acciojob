@@ -59,6 +59,12 @@ describe('write-back under failure', () => {
     expect(tms.events(t.awb, 'REATTEMPT_SCHEDULED')).toHaveLength(1);
     expect((await db.query<{ type: string }>('SELECT type FROM timeline ORDER BY id')).map((x) => x.type)).toEqual(['tms_write_requested', 'tms_write_delayed', 'reattempt_scheduled']);
   });
+  it('still checks for a desk booking when the first try died before the check', async () => {
+    const t = await target(); tms.readChaos = Array(60).fill('500_before'); expect((await wb.submit(t, slot(), 150)).status).toBe('pending');
+    tms.readChaos = []; const s = tms.ships.get(t.awb)!; s.status = 'REATTEMPT_SCHEDULED'; s.next = { date: days[1]!, slot: 'morning' };
+    await db.query('UPDATE write_ops SET next_try_at = now()'); await wb.drain();
+    expect(settled).toMatchObject([{ ok: false }]); expect(tms.calls.some((c) => c.method === 'POST')).toBe(false);
+  });
   it('a lost pre-check read does not block later attempts', async () => {
     const t = await target(); tms.readChaos = ['500_before', 'reset_after']; expect((await wb.submit(t, slot(), 5000)).status).toBe('ok');
   });

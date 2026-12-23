@@ -29,23 +29,23 @@ export function validTwilioSignature(token: string, url: string, params: Record<
   return safeEqual(createHmac('sha1', token).update(data).digest('base64'), sig);
 }
 
+export const voiceReady = (c: Config) => !!(c.TWILIO_ACCOUNT_SID && c.TWILIO_AUTH_TOKEN && c.TWILIO_FROM && c.PUBLIC_BASE_URL);
+export async function placeCall(d: Omit<Deps, 'secrets'>, conv: ConvRow, actor: 'ops' | 'agent'): Promise<void> {
+  const { TWILIO_ACCOUNT_SID: sid, TWILIO_AUTH_TOKEN: tok, TWILIO_FROM: from, PUBLIC_BASE_URL: base } = d.cfg;
+  if (!sid || !tok || !from || !base) throw new Conflict('Voice calls need the TWILIO_* settings and PUBLIC_BASE_URL');
+  if (conv.status === 'opted_out') throw new Conflict('This customer opted out and must not be contacted');
+  const digits = (await d.convs.load(conv.id)).ndr.phone.replace(/\D/g, '').slice(-10);
+  const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Calls.json`, {
+    method: 'POST', headers: { authorization: `Basic ${Buffer.from(`${sid}:${tok}`).toString('base64')}`, 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ To: `+91${digits}`, From: from, Url: `${base}/voice/${conv.id}/start`, Method: 'POST' }), signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) { logger.warn({ status: res.status }, 'twilio refused the call'); throw new Conflict(`Twilio refused the call (${res.status}). Trial accounts can only call verified numbers.`); }
+  await addTimeline(d.db, { tenantId: conv.tenant_id, awb: conv.awb, conversationId: conv.id, type: 'voice_call_placed', actor });
+}
+
 export const voiceRoutes = {
   ops(ops: FastifyInstance, d: Deps & { mine: (id: string) => Promise<ConvRow> }) {
-    ops.post<{ Params: { id: string } }>('/conversations/:id/call', async (req) => {
-      const { TWILIO_ACCOUNT_SID: sid, TWILIO_AUTH_TOKEN: tok, TWILIO_FROM: from, PUBLIC_BASE_URL: base } = d.cfg;
-      if (!sid || !tok || !from || !base) throw new Conflict('Voice calls need the TWILIO_* settings and PUBLIC_BASE_URL');
-      const conv = await d.mine(req.params.id);
-      if (conv.status === 'opted_out') throw new Conflict('This customer opted out and must not be contacted');
-      const { ndr } = await d.convs.load(conv.id);
-      const digits = ndr.phone.replace(/\D/g, '').slice(-10);
-      const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Calls.json`, {
-        method: 'POST', headers: { authorization: `Basic ${Buffer.from(`${sid}:${tok}`).toString('base64')}`, 'content-type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ To: `+91${digits}`, From: from, Url: `${base}/voice/${conv.id}/start`, Method: 'POST' }), signal: AbortSignal.timeout(10_000),
-      });
-      if (!res.ok) { logger.warn({ status: res.status }, 'twilio refused the call'); throw new Conflict(`Twilio refused the call (${res.status}). Trial accounts can only call verified numbers.`); }
-      await addTimeline(d.db, { tenantId: conv.tenant_id, awb: conv.awb, conversationId: conv.id, type: 'voice_call_placed', actor: 'ops' });
-      return { ok: true };
-    });
+    ops.post<{ Params: { id: string } }>('/conversations/:id/call', async (req) => { await placeCall(d, await d.mine(req.params.id), 'ops'); return { ok: true }; });
   },
   public(http: FastifyInstance, d: Deps) {
     const { TWILIO_AUTH_TOKEN: tok, PUBLIC_BASE_URL: base } = d.cfg;

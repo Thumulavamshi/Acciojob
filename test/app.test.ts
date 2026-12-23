@@ -4,6 +4,7 @@ import { loadConfig } from '../src/config.js';
 import type { Db } from '../src/db/client.js';
 import type { Clock } from '../src/lib/clock.js';
 import { twiml, validTwilioSignature } from '../src/http/voice.js';
+import { resetLimiters } from '../src/tms/client.js';
 import { freshDb } from './support/db.js';
 import { FakeTms } from './support/fakeTms.js';
 
@@ -72,6 +73,15 @@ describe('poller, outreach, reminders', () => {
     for (let i = 0; i < 120; i++) tms.add();
     expect(await app.worker.poll(true)).toBe(120); expect(await app.worker.poll(true)).toBe(0);
     tms.add(); const before = tms.calls.length; expect(await app.worker.poll(false)).toBe(1); expect(tms.calls.length - before).toBeLessThanOrEqual(2);
+  });
+  it('an interrupted sweep resumes where it stopped and yields to customers', async () => {
+    await app.http.close(); await make({ TMS_RATE_LIMIT_PER_MIN: '10', TMS_API_KEY: 'sweepkey' });
+    for (let i = 0; i < 480; i++) tms.add();
+    await app.worker.poll(); const first = (await db.query('SELECT 1 FROM ndrs')).length;
+    expect(first).toBeGreaterThan(50); expect(first).toBeLessThan(480);
+    expect((await app.tenants.client(app.pilotTenant!)).limiter.available()).toBeGreaterThanOrEqual(5);
+    const seen = tms.calls.length; resetLimiters(); await make({ TMS_RATE_LIMIT_PER_MIN: '1000', TMS_API_KEY: 'sweepkey' }); await app.worker.poll();
+    expect((await db.query('SELECT 1 FROM ndrs')).length).toBe(480); expect(tms.calls.length - seen).toBeLessThan(10);
   });
   it('reminds once, then hands to the desk', async () => {
     tms.add(); await app.worker.poll(true); expect(await app.worker.outreach()).toBe(1);

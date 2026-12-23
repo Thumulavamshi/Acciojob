@@ -3,8 +3,11 @@ import type { Db } from '../db/client.js';
 import { istHour, systemClock, type Clock } from '../lib/clock.js';
 import { newId } from '../lib/ids.js';
 import { logger } from '../lib/logger.js';
+import type { TmsNdr } from '../tms/client.js';
 import type { Conversations } from './conversations.js';
 import type { Tenants } from './tenants.js';
+
+const SWEEP_EVERY_MS = 30 * 60_000;
 
 /**
  * Background work for the pilot tenant: polling, outreach, reminders, retries.
@@ -17,7 +20,6 @@ export class Worker {
   private me = newId('w');
   private leader = false;
   private stopped = false;
-  private ticks = 0;
   readonly status = { lastPollAt: null as string | null, lastFullSweepAt: null as string | null, openInTms: null as number | null, lastError: null as string | null };
 
   constructor(private db: Db, private cfg: Config, private tenants: Tenants, private convs: Conversations, readonly tenantId: string | undefined, private clock: Clock = systemClock) {}
@@ -27,7 +29,7 @@ export class Worker {
       const run = async () => {
         if (this.stopped || this.busy.has(name) || (leaderOnly && !this.leader)) return;
         this.busy.add(name);
-        try { await fn(); } catch (e) { this.status.lastError = `${name}: ${e instanceof Error ? e.message : 'failed'}`; logger.error({ job: name, err: e }, 'job failed'); }
+        try { await fn(); if (this.status.lastError?.startsWith(name)) this.status.lastError = null; } catch (e) { this.status.lastError = `${name}: ${e instanceof Error ? e.message : 'failed'}`; logger.error({ job: name, err: e }, 'job failed'); }
         finally { this.busy.delete(name); }
       };
       this.timers.push(setInterval(() => void run(), sec * 1000));
@@ -56,32 +58,40 @@ export class Worker {
   }
 
   /**
-   * New NDRs are appended to the end of the open list, so a normal tick reads
-   * only the last page (one or two calls of the 30/min budget). Every 20th tick
-   * sweeps everything, last page to first: rows only ever shift towards page 1
-   * when others close, so walking backwards can repeat a row but never miss one.
+   * New NDRs are appended to the end of the open list, so every tick reads the
+   * last page first. A full sweep then walks from the last page to the first:
+   * rows only shift towards page 1 when others close, so walking backwards can
+   * repeat a row but never miss one. The sweep saves its place after each page
+   * and stops when the rate budget gets low, so it never starves customers and
+   * an interruption or restart costs nothing.
    */
-  async poll(full = this.ticks++ % 20 === 0): Promise<number> {
-    const t = this.tenantId!, tms = await this.tenants.client(t), low = { priority: 'low' as const };
-    const last = async () => { const v = (await this.db.query<{ value: { page: number } }>(`SELECT value FROM kv WHERE key=$1`, [`tail:${t}`]))[0]?.value.page ?? 1; return Math.max(1, v); };
+  async poll(full = false): Promise<number> {
+    const t = this.tenantId!, tms = await this.tenants.client(t), low = { priority: 'low' as const }, key = `poll:${t}`;
+    const st = (await this.db.query<{ value: { tail: number; cursor: number; sweptAt: string | null } }>('SELECT value FROM kv WHERE key=$1', [key]))[0]?.value ?? { tail: 1, cursor: 0, sweptAt: null };
+    const save = () => this.db.query('INSERT INTO kv(key, value) VALUES ($1,$2) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=now()', [key, JSON.stringify(st)]);
     let fresh = 0;
-    let page = await last();
-    let p = await tms.listNdr(page, low);
+    const take = async (rows: TmsNdr[]) => { for (const n of rows) if (await this.convs.upsertNdr(t, { ...n, status: 'open' }, 'poll')) fresh++; };
+
+    let p = await tms.listNdr(st.tail, low);
+    const last = Math.max(1, Math.ceil(p.total / p.per_page));
+    if (st.tail !== last) p = await tms.listNdr(last, low);
+    await take(p.data);
+    // The tail page may have just rolled over; read the one before it too.
+    if (last > 1 && p.data.length < 5) await take((await tms.listNdr(last - 1, low)).data);
+    st.tail = last;
     this.status.openInTms = p.total;
-    const lastPage = Math.max(1, Math.ceil(p.total / p.per_page));
-    const take = async (rows: typeof p.data) => { for (const n of rows) if (await this.convs.upsertNdr(t, { ...n, status: 'open' }, 'poll')) fresh++; };
-    if (full) {
-      for (page = lastPage; page >= 1 && !this.stopped; page--) await take((await tms.listNdr(page, low)).data);
-      this.status.lastFullSweepAt = new Date().toISOString();
-    } else {
-      if (page !== lastPage) { page = lastPage; p = await tms.listNdr(page, low); }
-      await take(p.data);
-      // The tail page may have just rolled over; read the one before it too.
-      if (page > 1 && p.data.length < 5) await take((await tms.listNdr(page - 1, low)).data);
-    }
-    await this.db.query(`INSERT INTO kv(key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=now()`, [`tail:${t}`, JSON.stringify({ page: lastPage })]);
     this.status.lastPollAt = new Date().toISOString();
-    if (fresh) logger.info({ fresh, full }, 'ndr events ingested');
+
+    const stale = !st.sweptAt || Date.now() - Date.parse(st.sweptAt) > SWEEP_EVERY_MS;
+    if (st.cursor < 1 && (full || stale)) st.cursor = last;
+    await save();
+    while (st.cursor >= 1 && !this.stopped && (full || tms.limiter.available() > tms.limiter.limit / 2)) {
+      await take((await tms.listNdr(st.cursor, low)).data);
+      st.cursor--;
+      if (st.cursor < 1) { st.sweptAt = new Date().toISOString(); this.status.lastFullSweepAt = st.sweptAt; }
+      await save();
+    }
+    if (fresh) logger.info({ fresh }, 'ndr events ingested');
     return fresh;
   }
 

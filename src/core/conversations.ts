@@ -34,6 +34,8 @@ const REASONS: ReasonCode[] = ['CUSTOMER_NOT_REACHABLE', 'ADDRESS_ISSUE', 'FUTUR
 
 export class Conversations {
   readonly writeBack: WriteBack;
+  /** Set when telephony is configured: one call to a customer who never replied, before the desk gets it. */
+  callSilent?: (conv: ConvRow) => Promise<void>;
   private mutex = new KeyedMutex();
   constructor(private db: Db, private cfg: Config, readonly tenants: Tenants, private bus: Bus, private llm: LlmClient | undefined, private clock: Clock = systemClock) {
     this.writeBack = new WriteBack(db, (t) => tenants.client(t), async (s) => {
@@ -261,6 +263,10 @@ export class Conversations {
         const { conv, ndr } = await this.load(d.id);
         if (conv.status !== 'active' || !conv.next_nudge_at || conv.next_nudge_at > this.clock.now()) return;
         if (conv.reminded_at) {
+          if (this.callSilent && !conv.last_customer_at && !quiet && !(await this.db.query(`SELECT 1 FROM timeline WHERE conversation_id=$1 AND type='voice_call_placed'`, [conv.id])).length) {
+            const called = await this.callSilent(conv).then(() => true, () => false);
+            if (called) { await this.db.query('UPDATE conversations SET next_nudge_at=$2 WHERE id=$1', [conv.id, new Date(this.clock.now().getTime() + 30 * 60_000)]); return; }
+          }
           if (!conv.outcome) await this.db.query(`UPDATE conversations SET outcome='no_reply' WHERE id=$1`, [conv.id]);
           await this.setNeedsOps(conv, conv.last_customer_at ? 'customer went quiet after one reminder' : 'no reply after one reminder');
           return;

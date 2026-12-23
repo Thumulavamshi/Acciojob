@@ -24,7 +24,7 @@ const GIVE_UP_ATTEMPTS = 12;
  *     (Payload is part of the key because the TMS replays the old result for a reused key.)
  *  2. A partial unique index allows one live re-attempt per NDR, whatever its date.
  *     The TMS doesn't enforce this: a second key books the courier twice.
- *  3. Before the first re-attempt or RTO call we read the shipment, in case the
+ *  3. Before each re-attempt or RTO call we read the shipment, in case the
  *     desk or another vendor already acted on it.
  */
 export class WriteBack {
@@ -71,10 +71,12 @@ export class WriteBack {
           if (dep?.status === 'rejected') throw new TmsError('An earlier step was rejected', 409, 'DEPENDENCY_REJECTED', false);
         }
         const tms = await this.clientFor(cur.tenant_id);
-        if ((op.type === 'reattempt' || op.type === 'rto') && cur.attempts === 0) {
+        // Checked on every attempt: an earlier one may have died before it got this far,
+        // and after a lost response this read alone can settle the write.
+        if (op.type === 'reattempt' || op.type === 'rto') {
           const s = await tms.shipment(cur.awb, opts);
           if (!reflects(s, op) && s.status !== 'NDR') throw new TmsError(`Shipment is already ${s.status}`, 409, 'ALREADY_ACTIONED', false);
-          if (reflects(s, op)) return await this.settleOk(cur, op, t, { alreadyDone: true });
+          if (reflects(s, op)) return await this.settleOk(cur, op, t, cur.attempts ? { replayed: true } : { alreadyDone: true });
         }
         const r = await tms.write(cur.awb, op, cur.idem_key, opts);
         return await this.settleOk(cur, op, t, { replayed: r.replayed, ...(r.shipment.payment_link ? { payment_link: r.shipment.payment_link } : {}) });
