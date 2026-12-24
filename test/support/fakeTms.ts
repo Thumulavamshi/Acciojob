@@ -13,7 +13,9 @@ export class FakeTms {
   /** consumed one per matching request; then `ok` */
   writeChaos: Chaos[] = []; readChaos: Chaos[] = []; limit = Infinity; private hits: number[] = []; over = 0;
   unserved = new Set(['999999', '744301']); private server!: Server; url = ''; private n = 0;
-  async start() { this.server = createServer((q, s) => void this.handle(q, s)); await new Promise<void>((r) => this.server.listen(0, '127.0.0.1', r)); this.url = `http://127.0.0.1:${(this.server.address() as { port: number }).port}`; return this; }
+  /** share of writes whose response is lost after they succeed */
+  flaky = 0;
+  async start(port = 0) { this.server = createServer((q, s) => void this.handle(q, s)); await new Promise<void>((r) => this.server.listen(port, '127.0.0.1', r)); this.url = `http://127.0.0.1:${(this.server.address() as { port: number }).port}`; return this; }
   async stop() { this.server.closeAllConnections(); await new Promise((r) => this.server.close(r)); }
   add(p: Partial<TmsNdr> = {}, lang: string | null = 'en'): TmsNdr {
     const i = ++this.n;
@@ -31,7 +33,7 @@ export class FakeTms {
     const now = Date.now(); this.hits = this.hits.filter((t) => t > now - 60_000);
     if (this.hits.length >= this.limit) { this.over++; return err(429, 'RATE_LIMITED', 'Too many requests', { 'retry-after': '1' }); }
     this.hits.push(now);
-    const chaos = (req.method === 'POST' ? this.writeChaos : this.readChaos).shift() ?? 'ok';
+    const chaos = (req.method === 'POST' ? this.writeChaos : this.readChaos).shift() ?? (req.method === 'POST' && key && !u.pathname.includes('/sandbox/') && Math.random() < this.flaky ? (Math.random() < 0.5 ? 'reset_after' : '500_after') : 'ok');
     if (chaos === '500_before') return err(500, 'INTERNAL', 'Upstream timeout');
     const done = (st: number, b: unknown, h = {}) => {
       if (chaos === 'ok') return send(st, b, h);
@@ -50,6 +52,7 @@ export class FakeTms {
     }
     if (p[0] === 'pincodes') { const v = /^[1-9]\d{5}$/.test(p[1]!); return done(200, { pincode: p[1], valid: v, serviceable: v && !this.unserved.has(p[1]!) }); }
     if (p[0] === 'webhooks') return done(200, JSON.parse(raw));
+    if (p[1] === 'tenants') return done(201, { tenant_id: 't', api_key: `fake_${Math.random().toString(36).slice(2)}` });
     if (p[0] === 'sandbox') { const b = JSON.parse(raw); return done(201, this.add({ reason_code: b.reason_code, customer: { name: b.customer_name, phone: '9167021521', preferred_language: b.language } })); }
     const s = this.ships.get(p[1]!); if (!s) return err(404, 'NOT_FOUND', 'No such shipment');
     if (req.method === 'GET') return done(200, { ...this.view(s), timeline: s.timeline });

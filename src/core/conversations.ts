@@ -24,7 +24,7 @@ export interface ConvRow {
 }
 export interface NdrRow {
   tenant_id: string; ndr_id: string; awb: string; brand: string; reason_code: ReasonCode; remark: string; attempt_no: number; attempted_at: Date; payment_mode: string; cod_amount: number;
-  customer_name: string; phone: string; phone_hash: string; preferred_language: string | null; line1: string; landmark: string | null; city: string; pincode: string; item: string; tms_status: string; first_seen_at: Date;
+  customer_name: string; phone: string; phone_hash: string; preferred_language: string | null; line1: string; landmark: string | null; city: string; pincode: string; item: string; tms_status: string; source: string; first_seen_at: Date;
 }
 export interface Reply { id: number; text: string }
 export class NotFound extends Error {}
@@ -60,7 +60,7 @@ export class Conversations {
     const r = await this.db.query<{ inserted: boolean }>(
       `INSERT INTO ndrs(tenant_id, ndr_id, awb, brand, reason_code, remark, attempt_no, attempted_at, payment_mode, cod_amount, customer_name, phone, phone_hash, preferred_language, line1, landmark, city, pincode, item, tms_status, source)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)
-       ON CONFLICT (tenant_id, ndr_id) DO UPDATE SET last_seen_at = now(), tms_status = CASE WHEN ndrs.tms_status = 'closed' THEN 'closed' ELSE EXCLUDED.tms_status END
+       ON CONFLICT (tenant_id, ndr_id) DO UPDATE SET last_seen_at = now(), source = CASE WHEN EXCLUDED.source = 'test' THEN 'test' ELSE ndrs.source END, tms_status = CASE WHEN ndrs.tms_status = 'closed' THEN 'closed' ELSE EXCLUDED.tms_status END
        RETURNING (xmax = 0) AS inserted`,
       [tenantId, n.ndr_id, n.awb, n.brand ?? '', reason, n.courier_remark ?? '', n.attempt_no ?? 1, n.attempted_at, n.payment_mode ?? 'COD', n.cod_amount ?? 0, n.customer?.name ?? '', phone, stableHash(phone.replace(/\D/g, '').slice(-10)),
         n.customer?.preferred_language ?? null, n.address?.line1 ?? '', n.address?.landmark ?? null, n.address?.city ?? '', n.address?.pincode ?? '', (n.items ?? []).map((i) => ((i.qty ?? 1) > 1 ? `${i.name} x${i.qty}` : (i.name ?? ''))).filter(Boolean).join(', '), n.status ?? 'open', source]);
@@ -80,11 +80,15 @@ export class Conversations {
 
   /**
    * STOP covers the person, not the parcel, so the pilot suppresses by phone.
-   * Eval tenants suppress by shipment: the sandbox gives every generated NDR the
-   * same phone number, and one STOP would silence every later test.
+   * Test shipments (test hooks, and "Test NDR" in the console) are suppressed one
+   * by one: the sandbox gives them all the same phone number, so one STOP would
+   * silence every later test.
    */
+  private optOutKeys(n: NdrRow, channel: string): string[] {
+    return channel === 'eval' || n.source === 'test' ? [`awb:${n.awb}`] : [`awb:${n.awb}`, `phone:${n.phone_hash}`];
+  }
   private async suppressed(q: Queryable, n: NdrRow, channel: string): Promise<boolean> {
-    const keys = channel === 'eval' ? [`awb:${n.awb}`] : [`awb:${n.awb}`, `phone:${n.phone_hash}`];
+    const keys = this.optOutKeys(n, channel);
     return (await q.query('SELECT 1 FROM opt_outs WHERE tenant_id=$1 AND scope_key = ANY($2)', [n.tenant_id, keys])).length > 0;
   }
 
@@ -169,7 +173,7 @@ export class Conversations {
     let waitFor: string | undefined;
     for (const op of ops) {
       // Local suppression first: it must hold even if the TMS is down.
-      if (op.type === 'opt_out') for (const k of conv.channel === 'eval' ? [`awb:${ndr.awb}`] : [`awb:${ndr.awb}`, `phone:${ndr.phone_hash}`])
+      if (op.type === 'opt_out') for (const k of this.optOutKeys(ndr, conv.channel))
         await this.db.query('INSERT INTO opt_outs(tenant_id, scope_key, awb) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [conv.tenant_id, k, ndr.awb]);
       const r = await this.writeBack.submit(target, op, Math.max(1_000, deadline - Date.now()), waitFor);
       out.push(r);

@@ -1,5 +1,7 @@
 # NDR Rescue
 
+[![CI](https://github.com/Thumulavamshi/Acciojob/actions/workflows/ci.yml/badge.svg)](https://github.com/Thumulavamshi/Acciojob/actions/workflows/ci.yml)
+
 When a delivery fails, this messages the customer in their own language, agrees a new slot, a corrected address, a prepaid switch or a return, and writes the result into the TMS. The ops desk sees every conversation and can take over at any point.
 
 Speaks English, Hindi, Hinglish and Tamil, in either script.
@@ -45,9 +47,10 @@ If the TMS stays down for 75 seconds, the reply says the change isn't confirmed 
 
 | Command | What it does |
 |---|---|
-| `npm test` | 207 tests, including responses lost after a successful write |
+| `npm test` | 208 tests, including responses lost after a successful write |
 | `npm run eval` | Scores the 300 sample conversations ([report](docs/eval-report.md)) |
 | `npm run eval -- --llm` | The same with the model on. Needs `GROQ_API_KEY` or `GEMINI_API_KEY` |
+| `npm run smoke -- --url https://…` | Plays 10 customers against a running server and checks the TMS after each |
 | `npm run typecheck` | Server and web |
 
 ## Read more
@@ -56,6 +59,7 @@ If the TMS stays down for 75 seconds, the reply says the change isn't confirmed 
 - [Architecture](docs/architecture.md): how it works and why
 - [TMS behaviour](docs/tms-contract.md): what we found by probing
 - [Runbook](docs/runbook.md): deploy and operate
+- [Manual test checklist](docs/manual-test.md)
 - [Walkthrough notes](docs/walkthrough.md)
 
 Pincode data: India Post, via the `india-pincode` package (MIT).

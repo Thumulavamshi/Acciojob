@@ -1,0 +1,19 @@
+name: Test the live site
+on:
+  workflow_dispatch:
+    inputs:
+      url: { description: Address of the deployed app, required: true, default: "https://ndr-rescue-0yee.onrender.com" }
+permissions: { contents: read }
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env: { URL: "${{ inputs.url }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run smoke -- --url "$URL" --report smoke.md
+      - if: always()
+        run: cat smoke.md >> "$GITHUB_STEP_SUMMARY"

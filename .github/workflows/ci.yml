@@ -1,9 +1,17 @@
 name: CI
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+    branches: [main]
 permissions: { contents: read }
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
   check:
+    name: Types, tests, 300-sample eval
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -13,8 +21,11 @@ jobs:
       - run: npm test
       - run: npm run eval -- --no-report
       - run: npm run build
+      - run: npm audit --omit=dev --audit-level=high
   postgres:
+    name: Tests on real Postgres
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     services:
       db:
         image: postgres:16
@@ -28,3 +39,28 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npx vitest run test/app.test.ts test/writeback.test.ts --no-file-parallelism
+  image:
+    name: Docker image, played against a TMS that loses responses
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      db:
+        image: postgres:16
+        env: { POSTGRES_PASSWORD: test, POSTGRES_DB: ndr }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: docker build -t ndr-rescue .
+      - name: Start the fake TMS and the image
+        run: |
+          PORT=9090 npx tsx scripts/fake-tms.ts &
+          docker run -d --name app --network host -e PORT=8080 -e EVAL_HOOKS_ENABLED=true \
+            -e DATABASE_URL=postgres://postgres:test@localhost:5432/ndr -e TMS_BASE_URL=http://localhost:9090 \
+            -e APP_SECRET=ci-only-secret-value -e OPS_PASSWORD=ci-only ndr-rescue
+      - run: npm run smoke -- --url http://localhost:8080 --tms http://localhost:9090 --report smoke.md
+      - if: always()
+        run: cat smoke.md >> "$GITHUB_STEP_SUMMARY" || true; docker logs app | tail -50

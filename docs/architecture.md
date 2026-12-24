@@ -43,7 +43,7 @@ There is still a gap of a few hundred milliseconds between that read and the wri
 
 **Polling is primary, webhooks are a hint.** Karan said the webhook drops events. New NDRs land on the last page, so each tick reads that first. A full sweep every 30 minutes walks backwards, because rows only move towards page 1. It saves its place and yields when under half the rate budget is left.
 
-**STOP by phone, not parcel.** In the pilot, STOP covers every shipment to that number. Test-hook conversations use shipment-level STOP, because the sandbox gives every generated NDR the same phone.
+**STOP by phone, not parcel.** In the pilot, STOP covers every shipment to that number. Test shipments (test hooks and **Test NDR**) use shipment-level STOP, because the sandbox gives them all the same phone.
 
 **Free AI with failover.** Groq answers first, using two models with separate quotas. If both are out of quota or down, Gemini takes over when it has a key, then rules alone. An endpoint that refuses rests until its quota returns. We use one account per provider: Groq's policy bans extra accounts for more quota.
 

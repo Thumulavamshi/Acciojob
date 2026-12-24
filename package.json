@@ -14,7 +14,8 @@
     "test": "vitest run",
     "dev:web": "vite --config web/vite.config.ts",
     "demo": "tsx scripts/demo.ts",
-    "eval": "tsx eval/run.ts"
+    "eval": "tsx eval/run.ts",
+    "smoke": "tsx scripts/smoke.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.4",

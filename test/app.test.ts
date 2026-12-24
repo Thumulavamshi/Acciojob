@@ -98,6 +98,10 @@ describe('poller, outreach, reminders', () => {
     const m = async () => (await db.query('SELECT 1 FROM messages')).length, before = await m();
     tms.add({ customer: { name: 'A', phone } }); await app.worker.poll(true); await app.worker.outreach(); expect(await m()).toBe(before);
   });
+  it('STOP on one Test NDR does not silence the next, though they share a phone', async () => {
+    const make1 = async () => (await post('/api/ops/test-ndr', { reason_code: 'COD_NOT_READY', language: 'en', customer_name: 'Asha' })).body.id as string, said = async (id: string) => (await db.query(`SELECT 1 FROM messages WHERE conversation_id=$1 AND sender='agent'`, [id])).length;
+    const a = await make1(); await app.convs.receive(a, 'STOP'); expect((await app.convs.receive(a, 'hello')).replies).toEqual([]); expect(await said(await make1())).toBe(1);
+  });
   it('webhook is a hint: it refetches from the TMS', async () => {
     const n = tms.add(); expect((await post(app.webhookPath, { event: 'ndr.created', data: { awb: n.awb } })).status).toBe(202);
     await expect.poll(async () => (await db.query('SELECT 1 FROM conversations')).length).toBe(1); expect((await post('/webhooks/tms/wrong', { awb: n.awb })).status).toBe(404);
