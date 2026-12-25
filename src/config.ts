@@ -30,6 +30,8 @@ const Env = z.object({
 
   /** Turns on /api/eval/*. Off by default: these routes bypass ops login. */
   EVAL_HOOKS_ENABLED: bool(false),
+  /** Public demo at /lab: a simulated TMS and its own tables, never the pilot's data. */
+  LAB_ENABLED: bool(true),
   OPS_PASSWORD: z.string().optional(),
   /** Encrypts TMS keys at rest and signs sessions. Required in production. */
   APP_SECRET: z.string().min(16).optional(),

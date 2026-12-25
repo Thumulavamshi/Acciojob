@@ -17,6 +17,7 @@ import { safeEqual, Secrets } from './lib/crypto.js';
 import { logger } from './lib/logger.js';
 import type { LlmClient } from './llm/client.js';
 import { TmsError } from './tms/client.js';
+import { Lab, labRoutes } from './lab/lab.js';
 import { autoCallReady, placeCall, voiceReady, voiceRoutes } from './http/voice.js';
 
 export interface AppDeps { cfg: Config; db: Db; llm?: LlmClient | undefined; clock?: Clock; tmsOverrides?: ConstructorParameters<typeof Tenants>[3] }
@@ -193,6 +194,12 @@ export async function buildApp({ cfg, db, llm, clock = systemClock, tmsOverrides
     voiceRoutes.ops(ops, { cfg, convs, mine, db });
   }, { prefix: '/api/ops' });
   voiceRoutes.public(http, { cfg, convs, db });
+
+  if (cfg.LAB_ENABLED) {
+    const lab = new Lab(cfg, clock);
+    labRoutes(http, lab);
+    http.addHook('onClose', () => lab.close());
+  }
 
   // ── web app ──
   const web = fileURLToPath(new URL('../web/dist', import.meta.url));

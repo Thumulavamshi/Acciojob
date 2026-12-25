@@ -59,7 +59,8 @@ const ASKED_TEXT: Record<Exclude<Asked, null>, string> = {
 
 export interface UnderstandInput { text: string; state: ConvState; today: string; pii: KnownPii; llm?: LlmClient | undefined }
 
-export async function understand({ text, state, today, pii, llm }: UnderstandInput): Promise<Understanding> {
+/** The rules' reading, and whether the message must (or may as well) stay on our server. */
+function readLocally({ text, state, today }: Pick<UnderstandInput, 'text' | 'state' | 'today'>): { out: Understanding; forWhen: string; requested: Lang | null | undefined; keep: 'simple' | 'address' | null } {
   const expecting = state.asked === 'address' || state.asked === 'line1' || state.asked === 'landmark' || state.asked === 'pincode' ? state.asked : null;
   const intents = detectIntents(text);
   // "Near SBI ATM"-style replies are only read as an address if nothing else explains them.
@@ -80,11 +81,24 @@ export async function understand({ text, state, today, pii, llm }: UnderstandInp
 
   const trivial = intents.has('opt_out') || (isBareReply(text) && [...intents].every((i) => i === 'affirm' || i === 'deny' || i === 'thanks') && intents.size > 0)
     || !!(address.line1 && !busy) || (expecting !== null && address.spans.length > 0 && !busy) || !!(address.pincode && isBareReply(text));
-  if (!llm || trivial) return out;
+  if (trivial) return { out, forWhen, requested, keep: address.spans.length ? 'address' : 'simple' };
 
   // Legal bars customer addresses from third-party AI. Swapping the address for a token
   // is only as good as the parser that found it, so these messages stay local entirely.
-  if (address.spans.length || address.pincode || address.badPincode || (expecting && expecting !== 'pincode') || mayHoldAddress(text)) return out;
+  if (address.spans.length || address.pincode || address.badPincode || (expecting && expecting !== 'pincode') || mayHoldAddress(text)) return { out, forWhen, requested, keep: 'address' };
+  return { out, forWhen, requested, keep: null };
+}
+
+/** What an outside model would be shown for this message, if anything. Used by the lab. */
+export function modelView(i: Omit<UnderstandInput, 'llm'>): { kept: 'simple' | 'address' } | { masked: string } {
+  const { keep } = readLocally(i);
+  return keep ? { kept: keep } : { masked: new Masker(i.pii).mask(i.text) };
+}
+
+export async function understand({ text, state, today, pii, llm }: UnderstandInput): Promise<Understanding> {
+  const { out, forWhen, requested, keep } = readLocally({ text, state, today });
+  if (!llm || keep) return out;
+  const { intents, when } = out;
   const masked = new Masker(pii).mask(text);
   const cal = Array.from({ length: 8 }, (_, i) => { const d = addDays(today, i); return `${d} ${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][weekday(d)]}${i === 0 ? ' (today)' : i === 1 ? ' (tomorrow)' : ''}`; }).join(', ');
   const pending = state.pending?.map((o) => (o.type === 'reattempt' ? `delivery ${o.date} ${o.slot}` : o.type === 'rto' ? 'return the parcel' : o.type === 'prepaid' ? 'pay online' : 'new address')).join(' + ');

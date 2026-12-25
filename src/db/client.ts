@@ -17,7 +17,7 @@ export interface Db extends Queryable {
 const DATE_OID = 1082, BIGINT_OID = 20, NUMERIC_OID = 1700;
 const asText = (v: string) => v;
 
-export async function openDb(opts: { url?: string; dataDir?: string }): Promise<Db> {
+export async function openDb(opts: { url?: string; dataDir?: string; schema?: string }): Promise<Db> {
   if (opts.url) {
     // A DATE is a calendar day; parsing it to a JS Date would shift it by timezone.
     pg.types.setTypeParser(DATE_OID, asText);
@@ -26,8 +26,9 @@ export async function openDb(opts: { url?: string; dataDir?: string }): Promise<
     // Private network hosts ("db", "dpg-abc-a", "x.railway.internal") usually have no TLS.
     const host = new URL(opts.url).hostname;
     const local = /^(127\.0\.0\.1|[^.]+|.*\.internal)$/.test(host) || /sslmode=disable/.test(opts.url);
-    const pool = new pg.Pool({ connectionString: opts.url, max: 10, ssl: local ? undefined : { rejectUnauthorized: !/sslmode=no-verify/.test(opts.url) } });
+    const pool = new pg.Pool({ connectionString: opts.url, max: opts.schema ? 3 : 10, ...(opts.schema ? { options: `-c search_path=${opts.schema}` } : {}), ssl: local ? undefined : { rejectUnauthorized: !/sslmode=no-verify/.test(opts.url) } });
     pool.on('error', () => { /* idle client dropped; the pool replaces it */ });
+    if (opts.schema) await pool.query(`CREATE SCHEMA IF NOT EXISTS ${opts.schema}`);
     const wrap = (c: pg.Pool | pg.PoolClient): Queryable => ({ query: async (s, p) => (await c.query(s, p as unknown[])).rows as never });
     return {
       engine: 'postgres', ...wrap(pool),
