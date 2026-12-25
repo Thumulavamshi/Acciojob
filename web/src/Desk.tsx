@@ -79,7 +79,7 @@ function Conversation({ id, rev, me, onBack }: { id: string; rev: number; me: Me
         <div className="acts">
           {human && <><button className="btn" onClick={() => setAct(act === 'reattempt' ? '' : 'reattempt')} disabled={!!d.booked}>Book re-attempt</button><button className="btn" onClick={() => setAct(act === 'address' ? '' : 'address')}>Fix address</button><button className="btn" disabled={busy} onClick={() => setAct(act === 'prepaid' ? '' : 'prepaid')}>Prepaid link</button><button className="btn" onClick={() => setAct(act === 'rto' ? '' : 'rto')}>Return to brand</button></>}
           <a className="btn" href={`/c/${d.chat_token}`} target="_blank" rel="noopener">Customer’s chat</a><a className="btn" href={`/call/${d.chat_token}`} target="_blank" rel="noopener">Simulate call</a>
-          {me.voice && d.status !== 'opted_out' && <button className="btn" disabled={busy} onClick={() => void run('call')}>Call customer</button>}
+          {me.voice && d.status !== 'opted_out' && <button className="btn" disabled={busy} onClick={() => void run('call')} title={me.voice === 'test' ? 'Rings your test number, not the customer' : undefined}>{me.voice === 'test' ? 'Call test number' : 'Call customer'}</button>}
         </div>
         {human && act && <ActionForm kind={act} d={d} busy={busy} onGo={(op) => void doAct(op)} />}
         <h3>Timeline</h3>

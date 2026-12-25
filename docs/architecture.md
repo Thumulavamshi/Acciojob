@@ -55,7 +55,8 @@ There is still a gap of a few hundred milliseconds between that read and the wri
 - `test/privacy.test.ts` captures every prompt from the sample conversations and hard cases, and fails if any of this data appears.
 - Test-hook API keys are encrypted at rest (AES-256-GCM).
 - The console shows only the last four digits of a phone number.
-- With voice on, Twilio hears the call and turns it into text, including any address spoken. **Get Legal's approval before enabling it.**
+- With calls on, Plivo hears the call and turns it into text, including any address spoken. **Get Legal's approval before enabling it.**
+- Calls ring a test number unless `VOICE_CALL_CUSTOMERS` is on, because sandbox phone numbers may belong to real people. Every callback's signature is checked.
 
 ## Known limits
 

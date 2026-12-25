@@ -29,6 +29,23 @@
 
 **Is the AI working?** Send a vague message such as "whenever I'm back from office". On the Metrics page, "AI, messages read" should go up. If it stays at 0, look for "llm" in Render's logs.
 
+## Turn on calls (optional)
+
+Calls go through [Plivo](https://console.plivo.com). In Render, open the service → **Environment**, add these, and save. Render redeploys by itself.
+
+| Variable | Where it comes from |
+|---|---|
+| `PLIVO_AUTH_ID`, `PLIVO_AUTH_TOKEN` | Plivo console home page |
+| `PLIVO_FROM` | Plivo → **Phone Numbers**: the number you rented, with country code |
+| `VOICE_TEST_NUMBER` | Your own phone, with country code. **Every call rings this number** |
+
+On a Plivo trial, also add your phone under **Phone Numbers → Sandbox Numbers**. Then open any English, Hindi or Hinglish chat in the console and click **Call test number**.
+
+- An Indian caller number needs an India account and business documents (GST certificate, certificate of incorporation or Udyam). Plivo's trial and foreign-number rules for calls to India change, so check them in the console first.
+- Callers can speak or press keys: 1 and 2 for choices, 9 for the desk, 0 to opt out.
+- Plivo has no Tamil voice, so Tamil customers go to the desk.
+- **Leave `VOICE_CALL_CUSTOMERS` off.** With it on and no test number, the app phones customers who never reply, and sandbox numbers may belong to real people.
+
 ## Check the test hooks
 
 ```bash

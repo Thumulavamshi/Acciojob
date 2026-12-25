@@ -52,9 +52,16 @@ const Env = z.object({
   /** Assumed channel price per outbound message, used only for the cost metric. */
   CHANNEL_COST_INR: z.coerce.number().default(0.15),
 
-  TWILIO_ACCOUNT_SID: z.string().optional(),
-  TWILIO_AUTH_TOKEN: z.string().optional(),
-  TWILIO_FROM: z.string().optional(),
+  PLIVO_AUTH_ID: z.string().optional(),
+  PLIVO_AUTH_TOKEN: z.string().optional(),
+  /** The number you rent from Plivo, with country code. */
+  PLIVO_FROM: z.string().optional(),
+  PLIVO_BASE_URL: z.string().url().default('https://api.plivo.com'),
+  /** Every call goes here instead of to the customer. Sandbox phone numbers may belong to real people. */
+  VOICE_TEST_NUMBER: z.string().optional(),
+  VOICE_CALL_CUSTOMERS: bool(false),
+  /** Assumed price per call, used only for the cost metric. */
+  VOICE_COST_INR: z.coerce.number().default(1),
 });
 export type Config = z.output<typeof Env>;
 

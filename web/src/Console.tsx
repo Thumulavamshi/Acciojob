@@ -4,7 +4,7 @@ import { Desk } from './Desk.js';
 import { Metrics } from './Metrics.js';
 import { Brands } from './Brands.js';
 
-export interface Me { name: string; pilotConfigured: boolean; llm: string | null; voice: boolean }
+export interface Me { name: string; pilotConfigured: boolean; llm: string | null; voice: 'test' | 'live' | null }
 interface System { lastPollAt: string | null; lastError: string | null; openInTms: number | null; outreach: 'auto' | 'manual'; pendingWrites: number }
 type Tab = 'desk' | 'metrics' | 'brands';
 const tabFromHash = (): Tab => (['metrics', 'brands'].includes(location.hash.slice(1)) ? (location.hash.slice(1) as Tab) : 'desk');

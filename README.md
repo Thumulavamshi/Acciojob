@@ -47,7 +47,7 @@ If the TMS stays down for 75 seconds, the reply says the change isn't confirmed 
 
 | Command | What it does |
 |---|---|
-| `npm test` | 208 tests, including responses lost after a successful write |
+| `npm test` | 215 tests, including responses lost after a successful write |
 | `npm run eval` | Scores the 300 sample conversations ([report](docs/eval-report.md)) |
 | `npm run eval -- --llm` | The same with the model on. Needs `GROQ_API_KEY` or `GEMINI_API_KEY` |
 | `npm run smoke -- --url https://…` | Plays 10 customers against a running server and checks the TMS after each |

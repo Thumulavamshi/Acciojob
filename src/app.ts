@@ -17,7 +17,7 @@ import { safeEqual, Secrets } from './lib/crypto.js';
 import { logger } from './lib/logger.js';
 import type { LlmClient } from './llm/client.js';
 import { TmsError } from './tms/client.js';
-import { placeCall, voiceReady, voiceRoutes } from './http/voice.js';
+import { autoCallReady, placeCall, voiceReady, voiceRoutes } from './http/voice.js';
 
 export interface AppDeps { cfg: Config; db: Db; llm?: LlmClient | undefined; clock?: Clock; tmsOverrides?: ConstructorParameters<typeof Tenants>[3] }
 export interface App { http: FastifyInstance; worker: Worker; convs: Conversations; tenants: Tenants; pilotTenant: string | undefined; webhookPath: string }
@@ -31,7 +31,7 @@ export async function buildApp({ cfg, db, llm, clock = systemClock, tmsOverrides
   const tenants = new Tenants(db, cfg, secrets, tmsOverrides);
   const pilotTenant = cfg.TMS_API_KEY ? await tenants.ensure(cfg.TMS_API_KEY, 'pilot') : undefined;
   const convs = new Conversations(db, cfg, tenants, bus, llm, clock);
-  if (voiceReady(cfg)) convs.callSilent = (conv) => placeCall({ cfg, convs, db }, conv, 'agent');
+  if (autoCallReady(cfg)) convs.callSilent = (conv) => placeCall({ cfg, convs, db }, conv, 'agent');
   const worker = new Worker(db, cfg, tenants, convs, pilotTenant, clock);
   const views = new ConsoleQueries(db, cfg, pilotTenant);
   const webhookPath = `/webhooks/tms/${secrets.sign('tms-webhook').slice(0, 32)}`;
@@ -143,7 +143,7 @@ export async function buildApp({ cfg, db, llm, clock = systemClock, tmsOverrides
     const mine = async (id: string) => { const { conv } = await convs.load(id); if (conv.tenant_id !== pilotTenant || conv.channel !== 'web') throw new NotFound('Conversation not found'); return conv; };
     type Id = { Params: { id: string } };
 
-    ops.get('/me', async (req) => ({ name: who.get(req), pilotConfigured: !!pilotTenant, llm: llm?.model ?? null, voice: voiceReady(cfg) }));
+    ops.get('/me', async (req) => ({ name: who.get(req), pilotConfigured: !!pilotTenant, llm: llm?.model ?? null, voice: !voiceReady(cfg) ? null : cfg.VOICE_TEST_NUMBER ? 'test' : 'live' }));
     ops.get('/conversations', async (req) => {
       const s = z.string().max(80).optional().transform((v) => v?.trim() || undefined);
       const q = z.object({ status: s, reason: s, brand: s, lang: s, q: s, page: z.coerce.number().int().min(1).max(1000).default(1) }).parse(req.query);
@@ -190,9 +190,9 @@ export async function buildApp({ cfg, db, llm, clock = systemClock, tmsOverrides
       return c;
     });
     ops.get('/stream', async (req, reply) => sse(req, reply, (send) => bus.on((ev) => send(ev.kind, ev.conversationId))));
-    voiceRoutes.ops(ops, { cfg, convs, mine, secrets, db });
+    voiceRoutes.ops(ops, { cfg, convs, mine, db });
   }, { prefix: '/api/ops' });
-  voiceRoutes.public(http, { cfg, convs, secrets, db });
+  voiceRoutes.public(http, { cfg, convs, db });
 
   // ── web app ──
   const web = fileURLToPath(new URL('../web/dist', import.meta.url));
