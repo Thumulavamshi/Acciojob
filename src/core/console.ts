@@ -69,7 +69,8 @@ export class ConsoleQueries {
         count(*) FILTER (WHERE status='opted_out') AS opted_out, count(*) FILTER (WHERE status='human') AS human, count(*) FILTER (WHERE status='resolved' AND NOT EXISTS (SELECT 1 FROM timeline tl WHERE tl.conversation_id=c.id AND tl.type='human_took_over')) AS resolved_by_agent,
         percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM resolved_at - created_at)) FILTER (WHERE status='resolved') AS median_resolve_s,
         percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM created_at - first_seen_at)) AS median_first_contact_s FROM c`, t);
-    const [byReason, byLang, byOutcome, cost, wr] = await Promise.all([
+    const [disputes, byReason, byLang, byOutcome, cost, wr] = await Promise.all([
+      this.db.query<{ key: string; n: number }>(`SELECT n.city AS key, count(DISTINCT t.conversation_id) AS n FROM timeline t JOIN conversations c ON c.id=t.conversation_id JOIN ndrs n ON n.tenant_id=c.tenant_id AND n.ndr_id=c.ndr_id WHERE t.tenant_id=$1 AND t.type='attempt_disputed' AND c.channel='web' GROUP BY 1 ORDER BY 2 DESC`, t),
       this.db.query(`SELECT n.reason_code AS key, count(*) AS contacted, count(*) FILTER (WHERE EXISTS (SELECT 1 FROM write_ops w WHERE w.tenant_id=c.tenant_id AND w.ndr_id=c.ndr_id AND w.type='reattempt' AND w.status='ok')) AS rescued
          FROM conversations c JOIN ndrs n ON n.tenant_id=c.tenant_id AND n.ndr_id=c.ndr_id WHERE c.tenant_id=$1 AND c.channel='web' AND c.last_customer_at IS NOT NULL GROUP BY 1 ORDER BY 2 DESC`, t),
       this.db.query(`SELECT lang AS key, count(*) AS contacted, count(*) FILTER (WHERE EXISTS (SELECT 1 FROM write_ops w WHERE w.tenant_id=c.tenant_id AND w.ndr_id=c.ndr_id AND w.type='reattempt' AND w.status='ok')) AS rescued
@@ -78,6 +79,6 @@ export class ConsoleQueries {
       this.db.query<{ llm: number; reads: number; calls: number; msgs: number }>(`SELECT (SELECT count(*) FROM llm_calls l JOIN conversations c ON c.id=l.conversation_id WHERE c.tenant_id=$1 AND c.channel='web') AS reads, (SELECT count(*) FROM timeline tl WHERE tl.tenant_id=$1 AND tl.type='voice_call_placed') AS calls, (SELECT COALESCE(sum(l.cost_inr),0) FROM llm_calls l JOIN conversations c ON c.id=l.conversation_id WHERE c.tenant_id=$1 AND c.channel='web') AS llm, (SELECT count(*) FROM messages m JOIN conversations c ON c.id=m.conversation_id WHERE c.tenant_id=$1 AND c.channel='web' AND m.sender<>'customer') AS msgs`, t),
       this.db.query<{ status: string; n: number }>('SELECT status, count(*) AS n FROM write_ops WHERE tenant_id=$1 GROUP BY 1', t)]);
     const llm = Number(cost[0]!.llm), channel = cost[0]!.msgs * this.cfg.CHANNEL_COST_INR, voice = Number(cost[0]!.calls) * this.cfg.VOICE_COST_INR, rescued = Number(a!.rescued);
-    return { ...a, byReason, byLang, byOutcome, writes: Object.fromEntries(wr.map((w) => [w.status, w.n])), cost: { llm_inr: llm, llm_reads: Number(cost[0]!.reads), channel_inr: channel, voice_inr: voice, calls: Number(cost[0]!.calls), per_rescue_inr: rescued ? (llm + channel + voice) / rescued : null, channel_rate_inr: this.cfg.CHANNEL_COST_INR } };
+    return { ...a, disputes, byReason, byLang, byOutcome, writes: Object.fromEntries(wr.map((w) => [w.status, w.n])), cost: { llm_inr: llm, llm_reads: Number(cost[0]!.reads), channel_inr: channel, voice_inr: voice, calls: Number(cost[0]!.calls), per_rescue_inr: rescued ? (llm + channel + voice) / rescued : null, channel_rate_inr: this.cfg.CHANNEL_COST_INR } };
   }
 }

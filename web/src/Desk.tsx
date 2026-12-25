@@ -79,9 +79,11 @@ function Conversation({ id, rev, me, onBack }: { id: string; rev: number; me: Me
         <div className="acts">
           {human && <><button className="btn" onClick={() => setAct(act === 'reattempt' ? '' : 'reattempt')} disabled={!!d.booked}>Book re-attempt</button><button className="btn" onClick={() => setAct(act === 'address' ? '' : 'address')}>Fix address</button><button className="btn" disabled={busy} onClick={() => setAct(act === 'prepaid' ? '' : 'prepaid')}>Prepaid link</button><button className="btn" onClick={() => setAct(act === 'rto' ? '' : 'rto')}>Return to brand</button></>}
           <a className="btn" href={`/c/${d.chat_token}`} target="_blank" rel="noopener">Customer’s chat</a><a className="btn" href={`/call/${d.chat_token}`} target="_blank" rel="noopener">Simulate call</a>
+          {d.booked && <button className="btn" onClick={() => setAct('why')}>What happened?</button>}
           {me.voice && d.status !== 'opted_out' && <button className="btn" disabled={busy} onClick={() => void run('call')} title={me.voice === 'test' ? 'Rings your test number, not the customer' : undefined}>{me.voice === 'test' ? 'Call test number' : 'Call customer'}</button>}
         </div>
-        {human && act && <ActionForm kind={act} d={d} busy={busy} onGo={(op) => void doAct(op)} />}
+        {act === 'why' && <Why id={id} awb={d.awb} onClose={() => setAct('')} />}
+        {human && act && act !== 'why' && <ActionForm kind={act} d={d} busy={busy} onGo={(op) => void doAct(op)} />}
         <h3>Timeline</h3>
         <ol className="tl">{d.timeline.map((t) => <li key={t.id} className={t.actor}><time>{day(t.at)} {time(t.at)}</time><b>{words(t.type).replace(/tms/i, 'TMS').replace(/^Ndr/, 'NDR')}</b><span>{describe(t.detail)}</span></li>)}</ol>
       </aside>
@@ -101,6 +103,22 @@ function ActionForm({ kind, d, busy, onGo }: { kind: string; d: Detail; busy: bo
     {kind === 'prepaid' && <p>The TMS sends the customer a payment link for ₹{Number(d.cod_amount)}.</p>}
     {kind === 'rto' && <label>Reason<input name="reason" required minLength={3} placeholder="Customer says they never ordered" /></label>}
     <button className="btn primary" disabled={busy}>{busy ? 'Saving…' : { reattempt: 'Book re-attempt', address: 'Save address', prepaid: 'Send payment link', rto: 'Confirm return' }[kind]}</button></form>;
+}
+interface Inv { verdict: string; steps: { label: string; text: string; ok: boolean | null }[]; similar: { words: string[]; checked: number; wrong: { awb: string; booked: string; words: string }[] }; note: string }
+const VERDICT: Record<string, string> = { misread: 'We misread the customer', readback: 'The customer didn’t clearly agree to this slot', desk: 'Booked by hand from the desk', tms_changed: 'The slot was changed in the TMS after we booked it', tms_twice: 'The TMS has this shipment booked more than once', pending: 'Right slot, still waiting for the TMS', consistent: 'Our records show no booking mistake' };
+/** For the call nobody wants to make: rebuilds one booking from what was stored, and drafts the message. */
+function Why({ id, awb, onClose }: { id: string; awb: string; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null), { data: r, error } = useLoad<Inv>(`/api/ops/conversations/${id}/investigation`), [note, setNote] = useState(''), [copied, setCopied] = useState(false);
+  useEffect(() => { ref.current?.showModal(); }, []);
+  useEffect(() => { if (r) setNote(r.note); }, [r]);
+  const copy = async () => { try { await navigator.clipboard.writeText(note); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { ref.current?.querySelector('textarea')?.select(); } };
+  return <dialog ref={ref} className="why-dlg" onClose={onClose}><h2>What happened with <span className="mono">{awb}</span></h2>
+    {!r ? <p className="muted">{error ?? 'Checking our records and the TMS…'}</p> : <>
+      <p className="verdict">{VERDICT[r.verdict]}</p>
+      <ol className="chain">{r.steps.map((s) => <li key={s.label}><span>{s.label}</span><p>{s.text}</p><b className={s.ok === false ? 'g-no' : 'g-ok'} aria-label={s.ok == null ? undefined : s.ok ? 'Matches' : 'Problem'}>{s.ok == null ? '' : s.ok ? '✓' : '✕'}</b></li>)}</ol>
+      {r.similar.words.length > 0 && <><h3>Anyone else?</h3><p>{r.similar.checked} other {r.similar.checked === 1 ? 'booking' : 'bookings'} in the last 7 days used “{r.similar.words.join('” or “')}”. {r.similar.wrong.length ? <b className="g-no">{r.similar.wrong.length} look wrong:</b> : 'None look wrong.'}</p><ul>{r.similar.wrong.map((x) => <li key={x.awb}><span className="mono">{x.awb}</span>, booked {x.booked}. Customer wrote “{x.words}”</li>)}</ul></>}
+      <h3>Draft for the ops head</h3><textarea rows={9} value={note} onChange={(e) => setNote(e.target.value)} aria-label="Draft for the ops head" /></>}
+    <div className="row">{r && <button className="btn primary" onClick={() => void copy()}>{copied ? 'Copied' : 'Copy draft'}</button>}<button className="btn" onClick={() => ref.current?.close()}>Close</button></div></dialog>;
 }
 function TestNdr({ onClose, onDone }: { onClose: () => void; onDone: (id: string) => void }) {
   const ref = useRef<HTMLDialogElement>(null), [err, setErr] = useState(''), [busy, setBusy] = useState(false);

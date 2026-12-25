@@ -11,6 +11,7 @@ import { KeyedMutex } from '../lib/keyedMutex.js';
 import { logger } from '../lib/logger.js';
 import type { LlmClient } from '../llm/client.js';
 import { WriteBack } from '../tms/writeback.js';
+import { offersMoney } from '../safety/promises.js';
 import { TmsError, type TmsNdr } from '../tms/client.js';
 import { brandConfig } from './brands.js';
 import type { Bus } from './bus.js';
@@ -147,6 +148,7 @@ export class Conversations {
         // The agent stays quiet while a person has the chat, but STOP is still law.
         const probe = await handleMessage(structuredClone(conv.state), c, text, { ...ports, checkPincode: async () => ({ status: 'ok' }), execute: async (ops) => (ops[0]?.type === 'opt_out' ? ports.execute(ops) : ops.map(() => ({ status: 'pending' as const }))) });
         if (probe.state.phase !== 'opted_out') return { replies: [], status: 'human' as const };
+        await addTimeline(this.db, { tenantId: conv.tenant_id, awb: conv.awb, conversationId: conv.id, type: 'opt_out', actor: 'agent' });
         const replies = [await this.say(this.db, conv, probe.replies[0]!, 'agent')];
         await this.save(conv, probe.state, 'opted_out');
         return { replies, status: 'opted_out' as const };
@@ -233,6 +235,11 @@ export class Conversations {
       const { conv } = await this.load(id);
       if (conv.status === 'opted_out') throw new Conflict('This customer opted out and must not be messaged');
       if (conv.status !== 'human') throw new Conflict('Take over the conversation before replying');
+      const offer = offersMoney(text);
+      if (offer) {
+        await addTimeline(this.db, { tenantId: conv.tenant_id, awb: conv.awb, conversationId: id, type: 'money_promise_blocked', actor: 'system', detail: { by: who } });
+        throw new Conflict(`Not sent. “${offer.slice(0, 80)}” reads as an offer of money off or a refund, and nobody can promise that. Please reword it`);
+      }
       await addTimeline(this.db, { tenantId: conv.tenant_id, awb: conv.awb, conversationId: id, type: 'ops_replied', actor: 'ops', detail: { by: who } });
       return this.say(this.db, conv, text, 'ops');
     });
