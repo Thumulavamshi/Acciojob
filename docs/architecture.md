@@ -63,3 +63,10 @@ There is still a gap of a few hundred milliseconds between that read and the wri
 - The webhook payload is undocumented. We look for an `awb` anywhere in it and refetch from the TMS.
 - One shared desk password, with names for the audit trail. Use single sign-on before a full rollout.
 - Live updates are in-process, so a second instance would refresh its browsers only on reload. Background jobs are safe with several instances: one holds a lease.
+
+## Investigation, checks and the lab
+
+- **What happened?** (`src/core/investigate.ts`) reads the stored messages, timeline and write, then asks the TMS what it holds now. It reads the customer's words again with the current rules. If the original reading came from the same rules, the two agree until the rule is fixed; after the fix, the check finds everyone the old rule got wrong.
+- **Must stay at zero** (`src/core/audit.ts`) counts from stored messages and writes. The check against the TMS reads the last 10 bookings at low priority, so it can't starve customers of rate limit.
+- **The money guard** (`src/safety/promises.ts`) is a word list. It catches plain offers, not every possible phrasing.
+- **The lab** (`src/lab/`) runs the real agent, outbox and TMS client against a simulated TMS. It uses a separate database schema (`ndr_lab`), which the pilot's workers never read, and it never calls an outside AI. Chats are deleted after 30 minutes. Turn it off with `LAB_ENABLED=false`.

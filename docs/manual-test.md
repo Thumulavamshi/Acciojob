@@ -46,7 +46,19 @@ Create a new Test NDR for each row.
 | 22 | **Brands** → Wakefit → untick **Switch to prepaid**. Create a new Cash not ready NDR and write `I will pay online` | Goes to **Needs you**. Tick it again afterwards | |
 | 23 | Open the site and a customer chat on your phone | Readable, nothing cut off | |
 
-## 4. Not worth testing by hand
+## 4. The extras
+
+| # | Do this | Expected | Result |
+|--:|---|---|---|
+| 24 | Open `/lab` in a private window. Click `tomorrow evening` → **Lose the next response** → `yes` | **Re-attempts** says 1. The calls list shows a lost response, then "same key" | |
+| 25 | Start again. `tomorrow evening` → **Take the TMS down** → `yes` → **Bring the TMS back** | Says it isn't confirmed yet, then confirms by itself within about 10 seconds | |
+| 26 | Click **Run it** | NDR Rescue: 0 booked twice, 0 not booked | |
+| 27 | Test NDR, English: `I was home all day, nobody came` | Apologises and asks for a day. Never offers a return. Metrics counts it | |
+| 28 | Take over a chat and send `I will give 10% off` | Not sent, with the reason | |
+| 29 | On a booked chat, click **What happened?** | Every step ticked, and a draft you can copy | |
+| 30 | **Metrics** → **Check bookings in the TMS** | Three zeros, and the TMS agrees | |
+
+## 5. Not worth testing by hand
 
 - **Reminder and "no reply"** happen after 2 hours and 4 more hours. Automated tests cover them. To see them live, set `REMINDER_AFTER_MIN=2` and `ESCALATE_AFTER_MIN=2` in Render, and remove them afterwards.
 - **Lost TMS responses.** CI plays the full set against a TMS that loses a third of them.

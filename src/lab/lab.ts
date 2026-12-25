@@ -47,7 +47,7 @@ export class Lab {
     await migrate(db, MIGRATIONS);
     // Sessions live in memory, so whatever an earlier process left behind is unreachable.
     await wipe(db, (await db.query<{ awb: string }>(`SELECT awb FROM ndrs WHERE first_seen_at < now() - interval '1 hour'`)).map((r) => r.awb));
-    const tms = await new SimTms().start();
+    const tms = (await new SimTms().start()).unref();
     const cfg: Config = { ...this.cfg, TMS_BASE_URL: tms.url, TMS_RATE_LIMIT_PER_MIN: 100_000 };
     const tenants = new Tenants(db, cfg, new Secrets(cfg.APP_SECRET ?? 'lab-only-secret-value'), { baseBackoffMs: 250, attemptTimeoutMs: 4_000 });
     const tenant = await tenants.ensure(`lab-${randomBytes(9).toString('hex')}`, 'eval', 'eval');

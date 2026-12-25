@@ -6,6 +6,34 @@ When a delivery fails, this messages the customer in their own language, agrees 
 
 Speaks English, Hindi, Hinglish and Tamil, in either script.
 
+## See it in two minutes
+
+**[Open the lab](https://ndr-rescue-0yee.onrender.com/lab)**: no sign-in. Chat as the customer, make the TMS lose a response just before you say "yes", and watch the booking still happen exactly once. Then book 100 deliveries against a plain retry and compare. The free server sleeps, so the first load can take a minute.
+
+## Where each requirement lives
+
+| Requirement | Code | Proof |
+|---|---|---|
+| M1 Discovery | [`docs/discovery.md`](docs/discovery.md) | |
+| M2 TMS client: retries, limits, pages, idempotency | [`src/tms/client.ts`](src/tms/client.ts), [`src/lib/rateLimiter.ts`](src/lib/rateLimiter.ts) | [`test/foundation.test.ts`](test/foundation.test.ts), [`test/writeback.test.ts`](test/writeback.test.ts) |
+| M3 Conversation agent | [`src/agent/`](src/agent), [`src/nlu/`](src/nlu) | [`test/samples.test.ts`](test/samples.test.ts), [`test/adversarial.test.ts`](test/adversarial.test.ts), [`test/disputed.test.ts`](test/disputed.test.ts) |
+| M4 Write-back and timeline | [`src/tms/writeback.ts`](src/tms/writeback.ts), [`src/core/timeline.ts`](src/core/timeline.ts) | [`test/writeback.test.ts`](test/writeback.test.ts) |
+| M5 Ops console | [`web/src/`](web/src), [`src/core/console.ts`](src/core/console.ts) | [`test/app.test.ts`](test/app.test.ts) |
+| M6 Safety: masking, no promises, STOP | [`src/safety/`](src/safety), [`src/agent/messages.ts`](src/agent/messages.ts) | [`test/privacy.test.ts`](test/privacy.test.ts), [`test/insight.test.ts`](test/insight.test.ts) |
+| G1 Eval and cost per rescue | [`eval/`](eval) | [`docs/eval-report.md`](docs/eval-report.md) |
+| G2 Per-brand settings | [`src/core/brands.ts`](src/core/brands.ts) | [`test/app.test.ts`](test/app.test.ts) |
+| Bonus: calls, pincode check, Hindi and Tamil script | [`src/http/voice.ts`](src/http/voice.ts), [`src/geo/pincode.ts`](src/geo/pincode.ts) | [`test/app.test.ts`](test/app.test.ts) |
+
+## Beyond the brief
+
+| What | Why |
+|---|---|
+| **What happened?** Rebuilds a booking from stored evidence, says where it went wrong, finds other customers hit by the same mistake, and drafts the message to the ops head | A wrong reschedule will happen. The first question is always "who else?" |
+| **Must stay at zero.** Counts double bookings, messages after STOP and promises of money from what was actually sent, and checks the latest bookings against the TMS | In week 1, these decide whether to carry on |
+| **The desk can't promise money either.** An offer of a discount or refund is stopped before it is sent | The kick-off call says the 10% offer came from a person, not a bot |
+| **"The courier never came."** Such a customer gets an apology and a new slot, and the console counts these by city | It's a complaint, not a refusal. It may also point to deliveries that were never tried |
+| **The lab** | Shows the hardest part working instead of asking you to trust the tests |
+
 ## Run it
 
 Needs Node 22. No database to install: it uses an embedded Postgres unless `DATABASE_URL` is set.
@@ -47,7 +75,7 @@ If the TMS stays down for 75 seconds, the reply says the change isn't confirmed 
 
 | Command | What it does |
 |---|---|
-| `npm test` | 247 tests, including responses lost after a successful write |
+| `npm test` | 282 tests, including responses lost after a successful write |
 | `npm run eval` | Scores the 300 sample conversations ([report](docs/eval-report.md)) |
 | `npm run eval -- --llm` | The same with the model on. Needs `GROQ_API_KEY` or `GEMINI_API_KEY` |
 | `npm run smoke -- --url https://…` | Plays 10 customers against a running server and checks the TMS after each |

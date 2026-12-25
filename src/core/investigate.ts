@@ -107,7 +107,7 @@ export async function investigate(db: Db, tenants: Tenants, tenantId: string, co
 
 /** A first draft for the ops head. It states what the records show and leaves the human parts to fill in. */
 function noteFor(v: Verdict, awb: string, booked: When, second: When, live: TmsShipment | null, count: number, sim: Investigation['similar'], said: string): string {
-  const others = !sim.words.length ? '' : `I checked ${sim.checked} other ${sim.checked === 1 ? 'booking' : 'bookings'} from the last 7 days that used “${sim.words.join('” or “')}”: ${sim.wrong.length ? `${sim.wrong.length} look wrong (${sim.wrong.slice(0, 5).map((x) => x.awb).join(', ')})` : 'none look wrong'}.`;
+  const others = !sim.words.length ? '' : `I checked ${sim.checked} other ${sim.checked === 1 ? 'booking' : 'bookings'} from the last 7 days that used “${sim.words.join('” or “')}”: ${sim.wrong.length ? `${sim.wrong.length} ${sim.wrong.length === 1 ? 'looks' : 'look'} wrong (${sim.wrong.slice(0, 5).map((x) => x.awb).join(', ')})` : 'none look wrong'}.`;
   const cause = {
     misread: `Shipment ${awb}: we booked ${nice(booked)}. The customer wrote ${said}, which reads as ${nice(second)}. That is our mistake. They said yes to our summary, but we should have read it right first.`,
     readback: `Shipment ${awb}: we booked ${nice(booked)} without a clear record of the customer agreeing to that slot. That is our fault, and I’m tracing how it happened.`,

@@ -1,8 +1,24 @@
 # Walkthrough notes
 
+## Video, about 4 minutes
+
+Open the site a minute early so the server is awake. Have the lab and the signed-in console in two tabs.
+
+| Time | Show | Say |
+|---|---|---|
+| 0:00 | The lab | "18% of cash-on-delivery parcels fail first time. The desk reaches a third of those customers, usually too late" |
+| 0:20 | Click **I was home all day, nobody came** | "It's a complaint, not a refusal. A simple bot hears 'no' and offers to return the parcel. Mine did, until I tested it" |
+| 0:45 | **tomorrow evening**, then **Lose the next response**, then **yes** | "The TMS saved it, but we never heard back. Same key, so it's booked once" |
+| 1:20 | **Run it** | "Same lost responses, 100 parcels. A plain retry books couriers twice. Ours never does" |
+| 1:45 | Switch to Hindi or Tamil, book again | "Same agent, their script" |
+| 2:10 | Console: **Desk**, open a chat, **Take over**, type an offer of 10% off | "Last year a person offered 10% and the brand billed for it. So the desk is covered too" |
+| 2:40 | **What happened?** on a booked chat | "When a booking is wrong, this shows where, and who else it hit. Then it drafts the message to Ritu" |
+| 3:15 | **Metrics**, then **Check bookings in the TMS** | "Three numbers must stay at zero. If one moves, we stop. And this is the cost per rescue against the ₹10 limit" |
+| 3:45 | Metrics footnote | "Rescued means booked, not delivered. For that I need the courier's results, and that's my first request to Karan" |
+
 ## Role-play: explaining a wrong reschedule to Ritu
 
-**Before the call**, open the shipment's timeline and find which of these happened:
+**Before the call**, open the shipment and click **What happened?** It finds which of these happened and who else was affected:
 
 | Timeline shows | Cause |
 |---|---|

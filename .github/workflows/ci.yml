@@ -38,7 +38,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
-      - run: npx vitest run test/app.test.ts test/writeback.test.ts test/lab.test.ts --no-file-parallelism
+      - run: npx vitest run test/app.test.ts test/writeback.test.ts test/lab.test.ts test/insight.test.ts --no-file-parallelism
   image:
     name: Docker image, played against a TMS that loses responses
     runs-on: ubuntu-latest

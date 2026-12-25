@@ -21,7 +21,9 @@ export class SimTms {
   /** Decides whether the nth write for a shipment loses its response. Same answer for every client, so a comparison is fair. */
   lose?: (awb: string, nth: number) => boolean; private writes = new Map<string, number>();
   forget(awb: string) { this.ships.delete(awb); this.faults.delete(awb); this.logs.delete(awb); this.writes.delete(awb); for (const k of this.idem.keys()) if (k.startsWith(`${awb}|`)) this.idem.delete(k); this.calls.length = 0; }
-  async start(port = 0) { this.server = createServer((q, s) => void this.handle(q, s)); this.server.unref(); await new Promise<void>((r) => this.server.listen(port, '127.0.0.1', r)); this.url = `http://127.0.0.1:${(this.server.address() as { port: number }).port}`; return this; }
+  async start(port = 0) { this.server = createServer((q, s) => void this.handle(q, s)); await new Promise<void>((r) => this.server.listen(port, '127.0.0.1', r)); this.url = `http://127.0.0.1:${(this.server.address() as { port: number }).port}`; return this; }
+  /** Inside a bigger process: don't keep it alive. */
+  unref() { this.server.unref(); return this; }
   async stop() { this.server.closeAllConnections(); await new Promise((r) => this.server.close(r)); }
   add(p: Partial<TmsNdr> = {}, lang: string | null = 'en'): TmsNdr {
     const i = ++this.n;

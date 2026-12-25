@@ -1,6 +1,6 @@
 # What the TMS actually does
 
-Found by probing the sandbox on 23 Dec 2026. The test double in `test/support/fakeTms.ts` copies this behaviour.
+Found by probing the sandbox on 23 Dec 2026. The test double in `src/lab/simTms.ts` copies this behaviour.
 
 | Area | Behaviour | What we do |
 |---|---|---|
