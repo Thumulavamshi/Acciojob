@@ -167,6 +167,19 @@ class Turn {
       }
     }
 
+    if (has('attempt_disputed')) {
+      this.note('attempt_disputed', { remark: this.c.remark });
+      // The new slot has come round and they say nobody came again: a person must own that.
+      if (s.booked && s.booked.date <= this.ports.today) return this.handoff('customer says the booked re-attempt did not happen', 'handoff_missed');
+      this.preface.push(this.t('sorry_missed'));
+      const alone = !actionable && !money && !has('deny', 'affirm', 'abuse', 'order_info', 'who_are_you', 'when_status', 'off_topic');
+      if (alone && s.booked) { this.reply(this.t('booked_ack', this.bookedP())); return; }
+      if (alone && !s.done.includes('rto')) {
+        if (!s.pending) { s.phase = 'open'; if (!s.asked || s.asked === 'want') s.asked = 'when'; }
+        s.counts.unclear = 0; this.reply(this.question()); return;
+      }
+    }
+
     if (s.done.includes('rto') || (s.booked && s.phase !== 'open')) { if (await this.afterDone(u, { newWhen, newAddr, wantsReturn, money })) return; }
 
     if (has('abuse') && !actionable) {

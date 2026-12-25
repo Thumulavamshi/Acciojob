@@ -3,7 +3,7 @@ import { addDays, weekday } from '../lib/clock.js';
 import type { LlmClient, LlmUsage } from '../llm/client.js';
 import { parseWhen, type WhenParse } from '../nlu/datetime.js';
 import { detectLanguage, nextLanguage, requestedLanguage, LANGS, type Lang } from '../nlu/language.js';
-import { detectIntents, INTENTS, isBareReply, type Intent } from '../nlu/rules.js';
+import { detectIntents, INTENTS, isBareReply, splitDispute, type Intent } from '../nlu/rules.js';
 import { Masker, type KnownPii } from '../safety/pii.js';
 import { mayHoldAddress, parseAddress, type AddressParse } from './address.js';
 import type { Asked, ConvState } from './types.js';
@@ -45,6 +45,7 @@ intents: every label that applies, and only those the message supports.
 - human: wants a person or a call.
 - address_wrong / address_ok: says the address on file is wrong or right. no_landmark: there is no landmark.
 - already_received, already_paid, wrong_number: as named.
+- attempt_disputed: says the courier never came or called, or that they were home. A complaint, so do not add deny or cancel for it.
 - order_info: asks what the order is or how much. who_are_you: asks who is messaging or if it is a scam. when_status: asks where it is or when it will come.
 - off_topic: unrelated to the delivery. greeting, thanks: as named.
 
@@ -67,7 +68,7 @@ export async function understand({ text, state, today, pii, llm }: UnderstandInp
   let forWhen = text;
   // Digits inside an address must not be read as dates or hours.
   for (const s of address.spans) forWhen = forWhen.replace(s, ' ');
-  const when = parseWhen(forWhen, today);
+  const when = parseWhen(splitDispute(forWhen).rest, today);
   if (when.date || when.part || when.alternatives || when.anytime) intents.add('reschedule');
   if (address.spans.length) for (const noise of ['abuse', 'off_topic', 'order_info', 'opt_out', 'human'] as Intent[]) if (!detectIntents(forWhen).has(noise)) intents.delete(noise);
 
@@ -95,7 +96,9 @@ export async function understand({ text, state, today, pii, llm }: UnderstandInp
   const v = res.value;
   const merged = new Set<Intent>(v.intents);
   // The rules stay authoritative where a miss is a legal or money problem.
-  for (const hard of ['opt_out', 'discount', 'refund'] as Intent[]) if (intents.has(hard)) merged.add(hard);
+  for (const hard of ['opt_out', 'discount', 'refund', 'attempt_disputed'] as Intent[]) if (intents.has(hard)) merged.add(hard);
+  // "No one called me" is not a no.
+  if (merged.has('attempt_disputed') && !intents.has('deny')) merged.delete('deny');
   const w: WhenParse = { ...when };
   if (v.delivery_date && /^\d{4}-\d{2}-\d{2}$/.test(v.delivery_date) && !when.invalidDate) { w.date = v.delivery_date; delete w.alternatives; }
   if (v.slot) w.part = v.slot;

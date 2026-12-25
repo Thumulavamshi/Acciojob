@@ -2,7 +2,7 @@
 export const INTENTS = [
   'affirm', 'deny', 'opt_out', 'abuse', 'cancel', 'keep_order', 'not_ordered', 'family_ordered', 'wants_it', 'reschedule', 'prepaid', 'pay_cash', 'no_cash',
   'discount', 'refund', 'human', 'address_wrong', 'address_ok', 'no_landmark', 'already_received', 'already_paid', 'wrong_number', 'order_info', 'who_are_you', 'when_status',
-  'off_topic', 'greeting', 'thanks',
+  'attempt_disputed', 'off_topic', 'greeting', 'thanks',
 ] as const;
 export type Intent = (typeof INTENTS)[number];
 
@@ -65,6 +65,19 @@ const ABUSE = [
 ];
 const DELIVERY_STOP = w(`(?:stop|band) (?:the |my |this )?(?:delivery|order|parcel|shipment|courier)`);
 
+/** "Nobody came", "no one called", "I was home all day": the customer disputes the courier's report. It is a complaint, not a no. */
+const WHO_CAME = "nobody|no ?one|no (?:delivery|courier) (?:boy|guy|man|person|agent)", COURIER = "you|he|they|courier|driver|rider|delivery (?:boy|guy|man|person|agent)|your (?:boy|guy|man|agent|person|driver)";
+const KOI = "koi|delivery (?:boy|wala|waala)|courier(?: wala| waala)?|rider|banda";
+const DISPUTED = [
+  w(`(?:${WHO_CAME})\\s+(?:(?:has|have|had|even|ever|actually|really) )*(?:came|come|called|rang|visited|show(?:ed|n) up|turned up|contacted|knocked|tried)(?: (?:to )?(?:me|my (?:home|house|door|place)|here|at all))*|(?:${COURIER})\\s+(?:guys |people )?(?:never|didn'?t|did not|hasn'?t|haven'?t)\\s+(?:even |actually |ever )?(?:came|come|call(?:ed)?|rang|ring|visit(?:ed)?|show(?:ed)? up|turn(?:ed)? up|try|tried|knock(?:ed)?|contact(?:ed)?|attempt(?:ed)?)(?: (?:to )?(?:me|my (?:home|house|door|place)|here|at all))*|never (?:came|called|rang|showed up|turned up)(?: me)?|(?:never|didn'?t|did not|haven'?t|not) (?:get|got|gotten|receive|received) (?:any |a |your |even a |a single )*(?:missed |phone )?calls?|no (?:missed )?calls? (?:came|received|at all)|i was (?:(?:very much|right|there|only|at|in|my|the|sitting|waiting) )*home|fake (?:delivery )?(?:attempt|remark|update|reason)|(?:${COURIER}) (?:is |are |was )?(?:lying|lied)`),
+  w(`(?:${KOI})\\s+(?:(?!baat|order)\\p{L}+ ){0,3}?(?:${NEG_HI})\\s+(?:aaya|aya|aaye|aye)|(?:${KOI})\\s+(?:\\p{L}+ ){0,2}?(?:aaya|aya|aaye|aye)\\s+(?:hi |bhi |to |toh )?(?:${NEG_HI})|(?:aaya|aya|aaye|aye) hi (?:${NEG_HI})(?: koi)?|(?:koi )?(?:call|phone|fone)\\s+(?:bhi |to |toh |hi )?(?:${NEG_HI})\\s+(?:aaya|aya|aayi|ayi|kiya|kia|mila|mili)|ghar (?:pe|par|pr|me|mein)\\s+(?:hi |to |toh )?(?:tha|thi|the)(?! (?:${NEG_HI}))|jh(?:oo|u)th?\\s+(?:bol|hai)\\p{L}*`),
+  w('(?:कोई|डिलीवरी ?(?:बॉय|वाला)|कूरियर(?: वाला)?)\\s+(?:(?!ऑर्डर|आर्डर|बात)\\S+\\s+){0,3}?(?:नहीं|नही)\\s+(?:आया|आए|आये)|(?:कोई|डिलीवरी ?(?:बॉय|वाला)|कूरियर(?: वाला)?)\\s+(?:\\S+\\s+){0,2}?आया\\s+(?:ही |भी )?(?:नहीं|नही)|(?:कोई )?(?:कॉल|फ़ोन|फोन)\\s+(?:भी |तो |ही )?(?:नहीं|नही)\\s+(?:आया|आई|किया|की|मिला)|घर (?:पर|पे|में)\\s+(?:ही |तो )?(?:था|थी|थे)(?! (?:नहीं|नही))|झूठ'),
+  ta('யாரும்\\s*(?:\\S+\\s+){0,2}?(?:வரவில்லை|வரவே\\s*இல்லை|வரல|வரலை|அழைக்கவில்லை|கூப்பிட(?:வில்லை|ல)|(?:போன்|கால்)\\s*(?:செய்யவில்லை|பண்ணல))|(?:கால்|போன்|அழைப்பு)\\s*(?:எதுவும்\\s*)?(?:வரவில்லை|வரல)|வீட்(?:டில்|டுல|ல)\\s*(?:தான்|தா)?\\s*இருந்தேன்'),
+  w(`yaa?rume?\\s+(?:\\p{L}+ ){0,2}?(?:varala|varla|varalai|varave illa|varavillai|koopidala|(?:call|phone) pannala)|(?:call|phone)\\s+(?:edhuvum |yedhuvum )?(?:varala|varla|pannala|pannave illa)|veet(?:la|ula|tula|til|il)\\s*(?:dh?aa?n |thaa?n )?iru(?:ndh?|nth)(?:en|om)`),
+];
+/** They missed the call themselves, so the courier's report stands. */
+const PHONE_OFF = w('(?:phone|mobile|cell)\\b.{0,20}(?:off|dead|silent|band|bandh)|switch(?:ed)? off|battery');
+
 const OPT_WORD = `stop|unsubscribe|unsub|opt[- ]?out|optout`;
 const MSGY = `messag\\p{L}*|msgs?|texts?|texting|sms|whats ?app|chat|contact(?:ing)?|notifications?|spam\\p{L}*|मैसेज|मेसेज|संदेश|மெசேஜ்|செய்தி`;
 const OPT_OUT = [
@@ -78,9 +91,20 @@ const OPT_OUT = [
 /** "near the bus stop" is a landmark, not a legal opt-out. */
 const PLACE_STOP = w('(?:bus|auto|metro|tram|train|truck|pit|one|non|last|next|first) ?-?stop|stop (?:ke|k|के) (?:paas|pas|samne|पास)|stop pakkathula');
 
-export function detectIntents(raw: string): Set<Intent> {
+/** The message without the complaint and its own time words: "kal koi nahi aaya" is about yesterday, and "home all day" isn't a slot. */
+const aroundDispute = DISPUTED.map((r) => new RegExp(`(?:${L}(?:kal|aaj|yesterday|today|nethu|naethu|कल|आज|நேற்று|இன்று)${R}\\s+(?:(?:to|toh|bhi|तो|भी) )?)?${r.source}(?:\\s+(?:all|the whole|whole|the entire|entire) day|\\s+(?:yesterday|today))?`, 'giu'));
+export function splitDispute(raw: string): { disputed: boolean; rest: string } {
   const t = raw.normalize('NFC').replace(/[’‘]/g, "'").replace(/\s+/g, ' ').trim();
+  if (PHONE_OFF.test(t) || !any(t, ...DISPUTED)) return { disputed: false, rest: raw };
+  return { disputed: true, rest: aroundDispute.reduce((x, r) => x.replace(r, ' '), t).trim() };
+}
+
+export function detectIntents(raw: string): Set<Intent> {
+  const full = raw.normalize('NFC').replace(/[’‘]/g, "'").replace(/\s+/g, ' ').trim();
   const out = new Set<Intent>();
+  // "koi nahi aaya" holds a "nahi" and "call nahi aaya" a "call": take the complaint out before reading the rest.
+  const { disputed, rest } = splitDispute(full), t = disputed ? rest : full;
+  if (disputed) out.add('attempt_disputed');
   const add = (i: Intent, ...res: RegExp[]) => { if (any(t, ...res)) out.add(i); };
 
   if (any(t, ...OPT_OUT) && !(PLACE_STOP.test(t) && !/^\s*stop[\s.!]*$/i.test(t)) && !DELIVERY_STOP.test(t)) out.add('opt_out');
