@@ -40,4 +40,7 @@ CREATE TABLE llm_calls (
 CREATE INDEX llm_calls_conv ON llm_calls(conversation_id);
 CREATE TABLE brands (tenant_id text NOT NULL, brand text NOT NULL, config jsonb NOT NULL, updated_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (tenant_id, brand));
 CREATE TABLE kv (key text PRIMARY KEY, value jsonb NOT NULL, updated_at timestamptz NOT NULL DEFAULT now())
+` }, { id: '002_message_via', sql: `
+-- 'call' for words spoken on a phone call; null for chat.
+ALTER TABLE messages ADD COLUMN via text;
 ` }];

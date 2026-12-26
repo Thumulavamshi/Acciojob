@@ -122,6 +122,32 @@ describe('the simulated call in the browser', () => {
   });
 });
 
+describe('what the chat shows after a call', () => {
+  const log = async (id: string) => (await db.query<any>('SELECT sender, text, via FROM messages WHERE conversation_id=$1 ORDER BY id', [id])).slice(1);
+  const ended = async (seconds: number, reason = 'inactivity_timeout') => app.http.inject({ method: 'POST', url: new URL(last('/v2/agent').body.agent_config.webhook_url).pathname, payload: { id: (await db.query<any>(`SELECT detail FROM timeline WHERE type='voice_call_placed'`))[0]!.detail.execution, status: 'completed', termination_reason: reason, conversation_duration: seconds } });
+  it('is exactly what was said, both ways, marked as a call', async () => {
+    const { id } = await open(); await ring(id); const c = onCall(), heard = [c.opening]; for (const t of ['tomorrow evening', 'yes']) heard.push(t, await c.say(t)); await ended(40);
+    const l = await log(id); expect(l.map((m) => m.text)).toEqual(heard); expect(new Set(l.map((m) => m.via))).toEqual(new Set(['call'])); expect(l.map((m) => m.sender)).toEqual(['agent', 'customer', 'agent', 'customer', 'agent']);
+  });
+  it('for an address, shows the refusal that was spoken, then the question that waits in chat', async () => {
+    const { id } = await open(); await ring(id); const c = onCall(), said = await c.say('my address is flat 12 MG Road Bengaluru 560038'), l = await log(id);
+    expect(l.slice(-2)).toEqual([{ sender: 'agent', text: said, via: 'call' }, { sender: 'agent', text: expect.stringMatching(/landmark/), via: null }]);
+    await app.convs.receive(id, 'none'); expect((await log(id)).at(-1).text).toMatch(/New address: flat 12 MG Road, Bengaluru, 560038/);
+  });
+  it('notes a call that was answered in silence, but not one nobody picked up', async () => {
+    const a = await open(); await ring(a.id); await ended(0, 'no_answer'); expect(await log(a.id)).toEqual([]);
+    await db.query('DELETE FROM timeline'); await ring(a.id); await ended(15); expect(await log(a.id)).toEqual([{ sender: 'agent', text: last('/call').body.user_data.opening, via: 'call' }]);
+  });
+  it('a simulated call leaves the same trail, and says so in the timeline', async () => {
+    const { id } = await open('en', 'ADDRESS_ISSUE'), token = (await conv(id)).chat_token, r = (await app.http.inject({ method: 'POST', url: `/api/chat/${token}/call`, payload: {} })).json() as any;
+    expect(await log(id)).toEqual([{ sender: 'agent', text: r.text, via: 'call' }]); expect(await db.query(`SELECT 1 FROM timeline WHERE type='simulated_call'`)).toHaveLength(1);
+  });
+  it('nothing is recorded after STOP, and calls are not billed as messages', async () => {
+    const { id } = await open(); await ring(id); const c = onCall(); await c.say('stop calling me'); const n = (await log(id)).length; await c.say('hello?'); await ended(20); expect((await log(id)).filter((m) => m.sender !== 'customer')).toHaveLength(2); expect(n).toBe(3);
+    expect((await app.http.inject({ url: '/api/ops/metrics' })).json().cost.channel_inr).toBeCloseTo(0.15);
+  });
+});
+
 describe('who may use the reply address', () => {
   it('needs the key, and a call token from our own prompt', async () => {
     const { id } = await open(); await ring(id); const c = onCall(), say = (messages: object[], auth?: string) => c.raw({ model: c.model, messages }, auth);

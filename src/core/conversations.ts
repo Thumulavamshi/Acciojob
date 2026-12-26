@@ -29,6 +29,8 @@ export interface NdrRow {
   customer_name: string; phone: string; phone_hash: string; preferred_language: string | null; line1: string; landmark: string | null; city: string; pincode: string; item: string; tms_status: string; source: string; first_seen_at: Date;
 }
 export interface Reply { id: number; text: string }
+/** What a call says out loud for this turn. `sendInChat`: the chat reply is different and should be sent as well. */
+export type Speak = (r: { state: ConvState; status: ConvStatus; replies: string[] }) => { text: string; sendInChat: boolean };
 export class NotFound extends Error {}
 export class Conflict extends Error {}
 
@@ -127,14 +129,14 @@ export class Conversations {
   }
 
   // ── inbound customer message ──
-  async receive(conversationId: string, text: string, o: { clientId?: string; budgetMs?: number; nativeScript?: boolean } = {}): Promise<{ replies: Reply[]; status: ConvStatus; duplicate?: boolean }> {
+  async receive(conversationId: string, text: string, o: { clientId?: string; budgetMs?: number; nativeScript?: boolean; speak?: Speak } = {}): Promise<{ replies: Reply[]; status: ConvStatus; duplicate?: boolean; spoken?: string | undefined }> {
     return this.mutex.run(conversationId, async () => {
       const { conv, ndr } = await this.load(conversationId);
-      const ins = await this.db.query<{ id: number }>(`INSERT INTO messages(conversation_id, sender, text, client_id) VALUES ($1,'customer',$2,$3) ON CONFLICT DO NOTHING RETURNING id`, [conv.id, text, o.clientId ?? null]);
+      const ins = await this.db.query<{ id: number }>(`INSERT INTO messages(conversation_id, sender, text, client_id, via) VALUES ($1,'customer',$2,$3,$4) ON CONFLICT DO NOTHING RETURNING id`, [conv.id, text, o.clientId ?? null, o.speak ? 'call' : null]);
       if (!ins.length) {
         // The browser retried after losing our response: hand back what we already said.
-        const replies = await this.db.query<Reply>(`SELECT id, text FROM messages WHERE conversation_id=$1 AND sender='agent' AND id > (SELECT id FROM messages WHERE conversation_id=$1 AND client_id=$2) ORDER BY id`, [conv.id, o.clientId]);
-        return { replies, status: conv.status, duplicate: true };
+        const replies = await this.db.query<Reply & { via: string | null }>(`SELECT id, text, via FROM messages WHERE conversation_id=$1 AND sender='agent' AND id > (SELECT id FROM messages WHERE conversation_id=$1 AND client_id=$2) ORDER BY id`, [conv.id, o.clientId]);
+        return { replies, status: conv.status, duplicate: true, spoken: replies.find((r) => r.via === 'call')?.text };
       }
       await this.db.query('UPDATE conversations SET last_customer_at=now(), updated_at=now(), unread=unread+1 WHERE id=$1', [conv.id]);
       await addTimeline(this.db, { tenantId: conv.tenant_id, awb: conv.awb, conversationId: conv.id, type: 'customer_replied', actor: 'customer' });
@@ -150,11 +152,12 @@ export class Conversations {
       if (conv.status === 'human') {
         // The agent stays quiet while a person has the chat, but STOP is still law.
         const probe = await handleMessage(structuredClone(conv.state), c, text, { ...ports, checkPincode: async () => ({ status: 'ok' }), execute: async (ops) => (ops[0]?.type === 'opt_out' ? ports.execute(ops) : ops.map(() => ({ status: 'pending' as const }))) });
-        if (probe.state.phase !== 'opted_out') return { replies: [], status: 'human' as const };
-        await addTimeline(this.db, { tenantId: conv.tenant_id, awb: conv.awb, conversationId: conv.id, type: 'opt_out', actor: 'agent' });
-        const replies = [await this.say(this.db, conv, probe.replies[0]!, 'agent')];
-        await this.save(conv, probe.state, 'opted_out');
-        return { replies, status: 'opted_out' as const };
+        const stopped = probe.state.phase === 'opted_out', status: ConvStatus = stopped ? 'opted_out' : 'human';
+        const line = o.speak?.({ state: probe.state, status, replies: stopped ? probe.replies : [] }).text;
+        const replies = stopped || line ? [await this.say(this.db, conv, line ?? probe.replies[0]!, 'agent', !!line)] : [];
+        if (stopped) await addTimeline(this.db, { tenantId: conv.tenant_id, awb: conv.awb, conversationId: conv.id, type: 'opt_out', actor: 'agent' });
+        if (stopped) await this.save(conv, probe.state, 'opted_out');
+        return { replies, status, spoken: line };
       }
 
       const r = await handleMessage(conv.state, c, text, ports);
@@ -164,12 +167,21 @@ export class Conversations {
       }
       for (const e of r.events) await addTimeline(this.db, { tenantId: conv.tenant_id, awb: conv.awb, conversationId: conv.id, type: e.type, actor: 'agent', detail: e.detail ?? {} });
       const replies: Reply[] = [];
-      for (const t of r.replies) replies.push(await this.say(this.db, conv, t, 'agent'));
       const status: ConvStatus = ({ open: 'active', confirming: 'active', resolved: 'resolved', closed: 'closed', handoff: 'needs_ops', opted_out: 'opted_out' } as const)[r.state.phase];
+      // The record must show what was said on the call, not what chat would have said. After STOP, nothing is recorded or sent.
+      const line = o.speak && r.replies.length ? o.speak({ state: r.state, status, replies: r.replies }) : undefined;
+      if (line) replies.push(await this.say(this.db, conv, line.text, 'agent', true));
+      if (!line || line.sendInChat) for (const t of r.replies) replies.push(await this.say(this.db, conv, t, 'agent'));
       if (r.state.handoffReason === 'wrong number') await this.db.query('INSERT INTO opt_outs(tenant_id, scope_key, awb) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [conv.tenant_id, `awb:${conv.awb}`, conv.awb]);
       await this.save(conv, r.state, status);
-      return { replies, status };
+      return { replies, status, spoken: line?.text };
     });
+  }
+
+  /** The opening line of a call that was answered. Safe to repeat: one per call. */
+  async recordOpening(conversationId: string, call: string, text: string): Promise<void> {
+    await this.db.query(`INSERT INTO messages(conversation_id, sender, text, client_id, via) VALUES ($1,'agent',$2,$3,'call') ON CONFLICT DO NOTHING`, [conversationId, text, `call:${call}:opening`]);
+    this.bus.emit({ kind: 'message', conversationId });
   }
 
   private async execute(conv: ConvRow, ndr: NdrRow, ops: WriteOp[], budgetMs: number): Promise<WriteResult[]> {
@@ -308,8 +320,8 @@ export class Conversations {
     const ndr = (await this.db.query<NdrRow>('SELECT * FROM ndrs WHERE tenant_id=$1 AND ndr_id=$2', [conv.tenant_id, conv.ndr_id]))[0]!;
     return { conv, ndr };
   }
-  private async say(q: Queryable, conv: ConvRow, text: string, sender: 'agent' | 'ops'): Promise<Reply> {
-    const m = (await q.query<Reply>('INSERT INTO messages(conversation_id, sender, text) VALUES ($1,$2,$3) RETURNING id, text', [conv.id, sender, text]))[0]!;
+  private async say(q: Queryable, conv: ConvRow, text: string, sender: 'agent' | 'ops', onCall = false): Promise<Reply> {
+    const m = (await q.query<Reply>('INSERT INTO messages(conversation_id, sender, text, via) VALUES ($1,$2,$3,$4) RETURNING id, text', [conv.id, sender, text, onCall ? 'call' : null]))[0]!;
     await q.query('UPDATE conversations SET last_agent_at=now(), updated_at=now() WHERE id=$1', [conv.id]);
     this.bus.emit({ kind: 'message', conversationId: conv.id, awb: conv.awb });
     return m;

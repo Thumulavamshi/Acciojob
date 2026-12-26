@@ -338,7 +338,7 @@ You've already done this one. ✓
 | "कल शाम" | Read back the day and evening |
 | "हाँ" | Say it's booked, then goodbye |
 
-**Then check:** the whole conversation is in the chat. **Booked** shows once. The line closes about 12 seconds after the goodbye.
+**Then check:** the whole conversation is in the chat, each line marked **On a call**. **Booked** shows once. The line closes about 12 seconds after the goodbye.
 
 ### ☐ 4.3 ★ Tamil call
 

@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { handleMessage, openConversation, type AgentPorts } from '../src/agent/engine.js';
 import type { CaseContext, WriteOp } from '../src/agent/types.js';
 import type { Lang } from '../src/nlu/language.js';
-import { mayHoldAddress, parseAddress } from '../src/agent/address.js';
+import { mayHoldAddress, parseAddress, stripCity } from '../src/agent/address.js';
 import { detectIntents } from '../src/nlu/rules.js';
 
 /** Found by playing customers against the deployed site. */
@@ -44,3 +44,8 @@ it('numbers said as words are read as numbers', () => {
   expect(parseAddress('house number forty two gandhi nagar')).toMatchObject({ line1: 'house number 42 gandhi nagar' });
 });
 it.each(['tomorrow evening after office', 'no one came to my house', 'send it to my house tomorrow', 'address is wrong', 'one of my family ordered it', 'kal shaam ko do baje bhej do'])('ordinary messages still get the model’s help: %s', (t) => { expect(mayHoldAddress(t)).toBe(false); });
+it.each([['flat 12 MG Road Bengaluru', 'flat 12 MG Road'], ['flat 12, MG Road, Bangalore', 'flat 12, MG Road'], ['12 Bengaluru Road', '12 Bengaluru Road'], ['Bengaluru', 'Bengaluru']])('the city is not repeated: %s', (line, want) => { expect(stripCity(line, 'Bengaluru')).toBe(want); });
+it('"Ended politely" goes away once they ask for a person, but a booking stays', async () => {
+  expect((await play(['this is a useless pathetic service', 'AGENT'])).state.outcome).toBe('handoff');
+  expect((await play(['tomorrow evening', 'yes', 'I want to talk to a person'])).state.outcome).toBe('reattempt');
+});

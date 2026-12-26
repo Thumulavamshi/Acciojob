@@ -100,5 +100,8 @@ export const plainCity = (district: string) => district.replace(/\s+(?:urban|rur
 export function stripCity(line1: string, city: string): string {
   const parts = line1.split(',');
   if (parts.length > 1 && cityKey(parts.at(-1)!) === cityKey(city)) return parts.slice(0, -1).join(',').trim();
+  // On a call there are no commas: "flat 12 MG Road Bengaluru".
+  const words = line1.trim().split(/\s+/);
+  for (const n of [1, 2]) if (words.length >= n + 2 && cityKey(words.slice(-n).join(' ')) === cityKey(city)) return words.slice(0, -n).join(' ').replace(/[\s,]+$/, '');
   return line1;
 }
