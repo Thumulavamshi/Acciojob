@@ -95,7 +95,8 @@ export const hasHouseNumber = (line1: string) => /\d/.test(line1);
 const ALIAS: Record<string, string> = { bangalore: 'bengaluru', bombay: 'mumbai', madras: 'chennai', calcutta: 'kolkata', gurgaon: 'gurugram', mysore: 'mysuru', poona: 'pune', baroda: 'vadodara', trivandrum: 'thiruvananthapuram' };
 const cityKey = (s: string) => { const k = s.toLowerCase().trim(); return ALIAS[k] ?? k; };
 /** India Post districts read oddly to customers: "Bengaluru Urban" is Bengaluru. */
-export const plainCity = (district: string) => district.replace(/\s+(?:urban|rural|city|suburban)$/i, '').trim();
+/** Delhi's districts are "South", "East" and so on, which name no city at all. */
+export const plainCity = (district: string, pin = '') => pin.startsWith('110') ? 'Delhi' : district.replace(/\s+(?:urban|rural|city|suburban)$/i, '').trim();
 /** "Flat 4, Koramangala, Bengaluru" with city Bengaluru: the city has its own field, so don't repeat it. */
 export function stripCity(line1: string, city: string): string {
   const parts = line1.split(',');

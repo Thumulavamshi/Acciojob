@@ -68,6 +68,7 @@ export interface UnderstandInput { text: string; state: ConvState; today: string
 const DECISIVE: Intent[] = ['abuse', 'cancel', 'keep_order', 'not_ordered', 'family_ordered', 'prepaid', 'pay_cash', 'no_cash', 'discount', 'refund', 'human', 'address_wrong', 'already_received', 'already_paid', 'wrong_number', 'order_info', 'who_are_you', 'when_status', 'attempt_disputed', 'complaint', 'will_reply', 'off_topic'];
 /** Words that can turn a plain reading around: "till Monday", "only if", "not before". */
 const TRICKY = /(?<![\p{L}\p{M}])(?:till|until|unless|if|except|instead|before|but|although|however|only|either|or|not|never|tak|agar|lekin|magar|sirf|warna|nahi|nahin|nhi|mat|तक|अगर|लेकिन|मगर|सिर्फ|नहीं|नही|मत|illa|illana|aana|aanaal|mattum)(?![\p{L}\p{M}])|வரை|ஆனால்|ஆனா |இல்ல|மட்டும்|வேண்டாம்/iu;
+const NOT_HOME = /(?<![\p{L}])(?:ghar (?:pe|par|pr|me|mein) (?:hi )?(?:nahi|nahin|nhi)|(?:was|were|am)(?:n'?t| not) (?:at |in )?(?:home|there|available)|not (?:at )?home|bahar (?:tha|thi)|veetla illa)|घर (?:पर|पे|में) नहीं|बाहर (?:था|थी)|வீட்(?:டில்|டுல|ல)\s*இல்ல/iu;
 /**
  * The rules have read all of it: one clear request, or a day, in a short plain
  * message. Asking the model anyway costs quota, and once it moved "परसों" by a day.
@@ -130,7 +131,9 @@ export async function understand({ text, state, today, pii, llm }: UnderstandInp
   const v = res.value;
   const merged = new Set<Intent>(v.intents);
   // The rules stay authoritative where a miss is a legal or money problem.
-  for (const hard of ['opt_out', 'discount', 'refund', 'attempt_disputed'] as Intent[]) if (intents.has(hard)) merged.add(hard);
+  for (const hard of ['opt_out', 'discount', 'refund', 'attempt_disputed', 'complaint', 'will_reply'] as Intent[]) if (intents.has(hard)) merged.add(hard);
+  // "I wasn't home" agrees with the courier; only "nobody came" disputes it.
+  if (merged.has('attempt_disputed') && !intents.has('attempt_disputed') && NOT_HOME.test(text)) merged.delete('attempt_disputed');
   // "No one called me" is not a no.
   if (merged.has('attempt_disputed') && !intents.has('deny')) merged.delete('deny');
   // The model may find what the rules missed, but not wave away what they found.

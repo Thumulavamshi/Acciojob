@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { handleMessage, openConversation, type AgentPorts } from '../src/agent/engine.js';
 import type { CaseContext, WriteOp } from '../src/agent/types.js';
 import type { Lang } from '../src/nlu/language.js';
-import { mayHoldAddress, parseAddress, stripCity } from '../src/agent/address.js';
+import { mayHoldAddress, parseAddress, plainCity, stripCity } from '../src/agent/address.js';
 import { detectIntents } from '../src/nlu/rules.js';
 
 /** Found by playing customers against the deployed site. */
@@ -49,3 +49,4 @@ it('"Ended politely" goes away once they ask for a person, but a booking stays',
   expect((await play(['this is a useless pathetic service', 'AGENT'])).state.outcome).toBe('handoff');
   expect((await play(['tomorrow evening', 'yes', 'I want to talk to a person'])).state.outcome).toBe('reattempt');
 });
+it('Delhi pincodes are in Delhi, not in a city called "South"', () => { expect(plainCity('South', '110016')).toBe('Delhi'); expect(plainCity('Bengaluru Urban', '560038')).toBe('Bengaluru'); });
