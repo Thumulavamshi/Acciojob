@@ -29,7 +29,7 @@ const LANDMARKS: RegExp[] = [
 const TAIL = new RegExp(`[\\s,]*(?:${B}(?:please|pls|plz|thanks|thank you|hai|hoga|है|hain|update\\s+(?:it|kar\\s*do|karo|pannunga)?|deliver\\s+(?:here|there)|yahan\\s+bhej\\s*do|pe\\s+bhej\\s*do|par\\s+bhej\\s*do|bhej\\s*do|kar\\s*do|kijiye|anuppunga|and|aur|और|மற்றும்)${E}[\\s,.।!]*)+$`, 'iu');
 const tidy = (s: string) => s.replace(/\s+/g, ' ').replace(/^[\s,.;:।-]+|[\s,;:।.-]+$/gu, '').trim();
 
-const STREETY = new RegExp(`${B}(?:flat|house|h\\.?\\s?no|door|plot|shop|room|villa|apt|apartments?|block|tower|wing|floor|gali|street|st|road|rd|cross|main|lane|sector|phase|stage|nagar|colony|layout|society|enclave|extension|vihar|marg|chowk|bazaar|bazar|salai|theru|puram|makan|mohalla|फ्लैट|मकान|गली|रोड|नगर|कॉलोनी|सेक्टर|தெரு|நகர்|சாலை|வீடு|பிளாட்|காலனி)${E}`, 'iu');
+const STREETY = new RegExp(`${B}(?:flat|house|h\\.?\\s?no|door|plot|shop|room|villa|apt|apartments?|block|tower|wing|floor|gali|street|st|road|rd|cross|main(?=\\s+(?:road|rd|street|st|cross|bazaar|bazar|market|gate)${E})|(?<=\\d(?:st|nd|rd|th)\\s)main|lane|sector|phase|stage|nagar|colony|layout|society|enclave|extension|vihar|marg|chowk|bazaar|bazar|salai|theru|puram|makan|mohalla|फ्लैट|मकान|गली|रोड|नगर|कॉलोनी|सेक्टर|தெரு|நகர்|சாலை|வீடு|பிளாட்|காலனி)${E}`, 'iu');
 export const looksLikeAddress = (t: string) => {
   const s = asciiDigits(t);
   return (STREETY.test(s) && /\d/.test(s)) || LANDMARKS.some((re) => re.test(s)) && /\d|,/.test(s);
@@ -81,7 +81,7 @@ export function parseAddress(input: string, hints: ParseHints = {}): AddressPars
     break;
   }
   // Drop trailing sentences that hold no address content ("Please deliver tomorrow evening").
-  const kept = s.split(/[.।\n](?=\s|$)/u).filter((p) => /\d/.test(p) || STREETY.test(p));
+  const kept = s.split(/(?<!(?<![\p{L}])(?:no|h|st|rd|dr|opp|nr|apt|bldg|sec))[.।\n](?=\s|$)/iu).filter((p) => /\d/.test(p) || STREETY.test(p));
   const body = tidy((hints.expecting === 'landmark' || !kept.length ? s : kept.join(', ')).replace(TAIL, '').replace(/(?:\s*,\s*){2,}/g, ', '));
   if (hints.expecting === 'landmark' && !out.landmark && body.length >= 3 && !hasBody) { out.landmark = body; out.spans.push(body); }
   else if (body.length >= 3 && /[\p{L}]/u.test(body) && (STREETY.test(body) || /\d/.test(body))) { out.line1 = body; out.spans.push(body); }

@@ -101,9 +101,15 @@ class Turn {
       case 'pincode': return this.t('ask_pincode');
       case 'change': return this.t('ask_change');
       case 'slot': if (s.draft.date) return this.askSlotText(s.draft.date); return this.t('ask_when', { days: this.dayList() });
-      case 'confirm': return s.pending ? this.confirmText(s.pending) : this.t('ask_when', { days: this.dayList() });
-      default: return this.t('ask_when', { days: this.dayList() });
+      case 'confirm': return s.pending ? this.confirmText(s.pending) : this.whenText();
+      default: return this.whenText();
     }
+  }
+  /** Never asks again for the half they already gave. */
+  private whenText() {
+    const slot = this.s.draft.slot;
+    if (!slot || this.s.draft.date) return this.t('ask_when', { days: this.dayList() });
+    return this.t('ask_day', { slot: fmtSlot(slot, this.s.lang), days: fmtList(this.days().filter((d) => openSlots(d, this.ports.today, this.ports.hour).includes(slot)).map((d) => fmtDate(d, this.s.lang)), this.s.lang) });
   }
   private askSlotText(date: string) {
     return this.t('ask_slot', { date: fmtDate(date, this.s.lang), slots: fmtList(openSlots(date, this.ports.today, this.ports.hour).map((x) => fmtSlot(x, this.s.lang)), this.s.lang) });
@@ -171,10 +177,14 @@ class Turn {
       const same = this.restates(u, pend, newWhen, newAddr);
       const insists = rto && wantsReturn && !newWhen;
       const conflict = rto ? newWhen || newAddr || has('keep_order', 'family_ordered', 'prepaid') || (has('wants_it') && !has('cancel')) : wantsReturn || (!same && (newWhen || newAddr)) || (has('pay_cash') && pend.some((o) => o.type === 'prepaid')) || (has('prepaid') && !pend.some((o) => o.type === 'prepaid'));
-      const question = has('human', 'order_info', 'who_are_you', 'already_received', 'already_paid', 'wrong_number');
+      const question = has('human', 'will_reply', 'complaint', 'address_wrong', 'order_info', 'who_are_you', 'already_received', 'already_paid', 'wrong_number');
       if (!conflict && !money && !question && !(has('abuse') && !has('affirm'))) {
         const agreed = has('affirm') && !has('deny');
-        if (agreed || insists || (same && (newWhen || newAddr) && !has('deny'))) { this.takeNote(u, pend); return this.commit(pend); }
+        // "I'm not sure" holds the word "sure". Only a yes with nothing holding it back may write to the TMS.
+        const clear = !u.consent.doubt;
+        if (insists || (clear && (agreed || (same && (newWhen || newAddr) && !has('deny'))))) { this.takeNote(u, pend); return this.commit(pend); }
+        if (agreed && u.consent.doubt === 'change') { this.note('yes_with_a_change'); s.draft = rto ? {} : { ...(s.draft.addressOk ? { addressOk: true } : {}) }; return this.ask(rto ? 'when' : 'change'); }
+        if (agreed || (same && (newWhen || newAddr) && !has('deny'))) { this.note('yes_not_clear', { why: u.consent.doubt }); this.reply(this.t('be_sure'), this.question()); return; }
       }
     }
 
@@ -206,6 +216,20 @@ class Turn {
     if (has('wrong_number')) { this.handoff('wrong number', 'wrong_number'); return; }
     if (has('already_received')) return this.handoff('customer says already received');
     if (has('already_paid')) return this.handoff('customer says already paid');
+
+    if (has('will_reply') && !has('complaint', 'cancel') && !newAddr && !has('prepaid', 'pay_cash')) {
+      // "I'll tell you tomorrow" is not "deliver tomorrow". What they said earlier, and any open summary, still stands.
+      this.note('customer_will_reply'); s.counts.unclear = 0;
+      if (money) this.preface.push(this.t('no_promise'));
+      this.reply(this.t('take_your_time'));
+      return;
+    }
+    if (has('complaint')) {
+      this.note('complaint');
+      // Damage, a wrong item, or a courier asking for money needs a person, unless the customer has already said what they want.
+      if (!newWhen && !newAddr && !(wantsReturn && has('cancel') && !has('no_cash')) && !has('prepaid')) return this.handoff('customer reports a problem with the parcel or the courier', 'handoff_complaint');
+      this.preface.push(this.t('sorry_complaint'));
+    }
 
     if (money) {
       s.counts.promise++;
@@ -244,6 +268,8 @@ class Turn {
     if (u.address.line1) { d.line1 = u.address.line1; d.wantsAddress = true; }
     if (u.address.landmark) { d.landmark = u.address.landmark; d.wantsAddress = true; }
     if (s.asked === 'landmark' && !u.address.landmark && has('no_landmark', 'deny')) d.noLandmark = true;
+    // "Only the pincode is wrong, everything else is correct."
+    if (u.address.pincode && has('no_landmark')) d.noLandmark = true;
     if (u.address.pincode) { d.pincode = u.address.pincode; d.wantsAddress = true; delete d.city; }
     if (u.address.badPincode) {
       d.wantsAddress = true; delete d.pincode;
@@ -346,8 +372,8 @@ class Turn {
     return h.from !== undefined && h.to !== undefined ? `${f(h.from)} to ${f(h.to)}` : h.from !== undefined ? `after ${f(h.from)}` : `before ${f(h.to!)}`;
   }
   private takeNote(u: Understanding, ops: WriteOp[]) {
-    const n = Turn.hoursNote(u.when.hours), r = ops.find((o) => o.type === 'reattempt');
-    if (n && r?.type === 'reattempt') r.note = n;
+    const n = [Turn.hoursNote(u.when.hours), u.consent.note].filter(Boolean).join(', '), r = ops.find((o) => o.type === 'reattempt');
+    if (n && r?.type === 'reattempt') r.note = [r.note, n].filter((x, i, a) => x && a.indexOf(x) === i).join(', ');
   }
 
   /** Merges a day/time into the draft. Returns true if it already replied about a problem. */
@@ -376,6 +402,8 @@ class Turn {
     if (d.date) {
       const c = checkDate(d.date, d.slot, today, hour);
       if (!c.ok) {
+        // They are away past the last day we can book, so any day we offer is another failed delivery.
+        if (w.away && c.problem === 'too_far') { delete d.date; this.handoff('customer is away until after the last day we can book'); return true; }
         // A bare "no" makes customers guess; offer the nearest day that works.
         const key: Record<DateProblem, MsgKey> = { no_sunday: 'no_sunday', too_far: 'too_far', day_past: 'day_past', slot_gone: 'slot_gone' };
         this.preface.push(this.t(key[c.problem], { date: fmtDate(this.days().at(-1)!, s.lang) }));
