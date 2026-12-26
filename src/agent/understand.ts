@@ -3,6 +3,7 @@ import { addDays, weekday } from '../lib/clock.js';
 import type { LlmClient, LlmUsage } from '../llm/client.js';
 import { parseWhen, type WhenParse } from '../nlu/datetime.js';
 import { detectLanguage, nextLanguage, requestedLanguage, LANGS, type Lang } from '../nlu/language.js';
+import { readConsent, type Consent } from '../nlu/consent.js';
 import { detectIntents, INTENTS, isBareReply, splitDispute, type Intent } from '../nlu/rules.js';
 import { Masker, type KnownPii } from '../safety/pii.js';
 import { mayHoldAddress, parseAddress, type AddressParse } from './address.js';
@@ -14,6 +15,8 @@ export interface Understanding {
   intents: Set<Intent>;
   when: WhenParse;
   address: AddressParse;
+  /** Whether a yes in this message can be acted on, and any request to the courier. */
+  consent: Consent;
   source: 'rules' | 'llm';
   usage?: LlmUsage;
 }
@@ -47,6 +50,8 @@ intents: every label that applies, and only those the message supports.
 - already_received, already_paid, wrong_number: as named.
 - attempt_disputed: says the courier never came or called, or that they were home. A complaint, so do not add deny or cancel for it.
 - order_info: asks what the order is or how much. who_are_you: asks who is messaging or if it is a scam. when_status: asks where it is or when it will come.
+- complaint: the parcel was damaged, open or the wrong item, or the courier was rude or asked for extra money.
+- will_reply: will check, think or ask someone and answer later. A day in such a message is when they will reply, so leave delivery_date null.
 - off_topic: unrelated to the delivery. greeting, thanks: as named.
 
 delivery_date: resolve relative days from the calendar in the request. Hindi "kal" and "parso" can mean past or future; a delivery request means future. If the customer rejects one day and gives another, use the one they want. Null if they offer several days or none.
@@ -58,6 +63,21 @@ const ASKED_TEXT: Record<Exclude<Asked, null>, string> = {
 };
 
 export interface UnderstandInput { text: string; state: ConvState; today: string; pii: KnownPii; llm?: LlmClient | undefined }
+
+/** Intents that decide what happens next. */
+const DECISIVE: Intent[] = ['abuse', 'cancel', 'keep_order', 'not_ordered', 'family_ordered', 'prepaid', 'pay_cash', 'no_cash', 'discount', 'refund', 'human', 'address_wrong', 'already_received', 'already_paid', 'wrong_number', 'order_info', 'who_are_you', 'when_status', 'attempt_disputed', 'complaint', 'will_reply', 'off_topic'];
+/** Words that can turn a plain reading around: "till Monday", "only if", "not before". */
+const TRICKY = /(?<![\p{L}\p{M}])(?:till|until|unless|if|except|instead|before|but|although|however|only|either|or|not|never|tak|agar|lekin|magar|sirf|warna|nahi|nahin|nhi|mat|तक|अगर|लेकिन|मगर|सिर्फ|नहीं|नही|मत|illa|illana|aana|aanaal|mattum)(?![\p{L}\p{M}])|வரை|ஆனால்|ஆனா |இல்ல|மட்டும்|வேண்டாம்/iu;
+/**
+ * The rules have read all of it: one clear request, or a day, in a short plain
+ * message. Asking the model anyway costs quota, and once it moved "परसों" by a day.
+ */
+export function settled(text: string, intents: Set<Intent>, when: WhenParse): boolean {
+  const words = (text.match(/[\p{L}\p{M}\p{N}]+/gu) ?? []).length, topics = DECISIVE.filter((i) => intents.has(i)), dated = !!when.date && !when.alternatives && !when.invalidDate && !when.away;
+  if (words > 14) return false;
+  if (dated) return !topics.length && !TRICKY.test(text);
+  return topics.length === 1 && !when.alternatives && !when.part;
+}
 
 export async function understand({ text, state, today, pii, llm }: UnderstandInput): Promise<Understanding> {
   const expecting = state.asked === 'address' || state.asked === 'line1' || state.asked === 'landmark' || state.asked === 'pincode' ? state.asked : null;
@@ -76,11 +96,11 @@ export async function understand({ text, state, today, pii, llm }: UnderstandInp
   if (address.line1 && !/agent|human|person|manager|customer care/i.test(text)) intents.delete('human');
 
   const requested = requestedLanguage(text);
-  const out: Understanding = { lang: requested ?? nextLanguage(state.lang, forWhen), languageRequested: !!requested, intents, when, address, source: 'rules' };
+  const out: Understanding = { lang: requested ?? nextLanguage(state.lang, forWhen), languageRequested: !!requested, intents, when, address, consent: readConsent(text), source: 'rules' };
 
-  const trivial = intents.has('opt_out') || (isBareReply(text) && [...intents].every((i) => i === 'affirm' || i === 'deny' || i === 'thanks' || i === 'human') && intents.size > 0)
+  const trivial = intents.has('opt_out') || (isBareReply(text) && !out.consent.doubt && [...intents].every((i) => i === 'affirm' || i === 'deny' || i === 'thanks' || i === 'human') && intents.size > 0)
     || !!(address.line1 && !busy) || (expecting !== null && address.spans.length > 0 && !busy) || !!(address.pincode && isBareReply(text));
-  if (!llm || trivial) return out;
+  if (!llm || trivial || settled(text, intents, when)) return out;
 
   // Legal bars customer addresses from third-party AI. Swapping the address for a token
   // is only as good as the parser that found it, so these messages stay local entirely.
@@ -99,8 +119,12 @@ export async function understand({ text, state, today, pii, llm }: UnderstandInp
   for (const hard of ['opt_out', 'discount', 'refund', 'attempt_disputed'] as Intent[]) if (intents.has(hard)) merged.add(hard);
   // "No one called me" is not a no.
   if (merged.has('attempt_disputed') && !intents.has('deny')) merged.delete('deny');
+  // The model may find what the rules missed, but not wave away what they found.
+  const found = DECISIVE.filter((i) => intents.has(i)), offers = [...merged].filter((i) => DECISIVE.includes(i) && i !== 'off_topic');
+  if (found.length && !offers.length) { merged.delete('off_topic'); for (const i of found) merged.add(i); }
   const w: WhenParse = { ...when };
-  if (v.delivery_date && /^\d{4}-\d{2}-\d{2}$/.test(v.delivery_date) && !when.invalidDate) { w.date = v.delivery_date; delete w.alternatives; }
+  const plainDate = when.date && !when.away && !TRICKY.test(text);
+  if (!plainDate && v.delivery_date && /^\d{4}-\d{2}-\d{2}$/.test(v.delivery_date) && !when.invalidDate) { w.date = v.delivery_date; delete w.alternatives; }
   if (v.slot) w.part = v.slot;
   if (w.date || w.part || w.alternatives || w.anytime) merged.add('reschedule');
   const script = detectLanguage(forWhen);

@@ -13,6 +13,8 @@ export interface WhenParse {
   invalidDate?: 'past' | 'nonexistent';
   /** "anytime" / "whenever": no time preference */
   anytime?: boolean;
+  /** the customer says they are away, so a day in the message may be when they return */
+  away?: boolean;
   /** two or more different days ("tomorrow or Friday"): the agent must ask */
   alternatives?: string[];
 }
@@ -32,7 +34,7 @@ const WEEKDAYS: RegExp[] = [
   w('sunday|sun|itwar|ravivar|raviwar|रविवार|इतवार|nyayiru|gnayiru|nyaayiru|sundey'),
   w('monday|mon|somvar|somwar|सोमवार|thingal|tingal'),
   w('tuesday|tue|tues|mangalvar|mangalwar|मंगलवार|sevvai|sevvaai'),
-  w('wednesday|wed|budhvar|budhwar|बुधवार|budhan|puthan'),
+  w('wednesday|weds|wed|budhvar|budhwar|बुधवार|budhan|puthan'),
   w('thursday|thu|thur|thurs|guruvar|guruwar|veervar|गुरुवार|बृहस्पतिवार|vyazhan|viyazhan'),
   w('friday|fri|shukravar|shukrawar|shukrvar|शुक्रवार|velli'),
   w('saturday|sat|shanivar|shaniwar|शनिवार|sani'),
@@ -116,6 +118,14 @@ export function partOfHours(h: NonNullable<WhenParse['hours']>): PartOfDay {
   return ref < 12 ? 'morning' : ref < 16 ? 'afternoon' : 'evening';
 }
 
+const DAY = "(?:sun|mon|tues?|wed(?:nes|s)?|thur?s?|fri|sat(?:ur)?)(?:day)?|som(?:var|war)|mangal(?:var|war)|budh(?:var|war)|guru(?:var|war)|shukra?(?:var|war)|shani(?:var|war)|ravi(?:var|war)|itwar|tomorrow|kal|\\d{1,2}(?:st|nd|rd|th)|सोमवार|मंगलवार|बुधवार|गुरुवार|शुक्रवार|शनिवार|रविवार|कल|திங்கள்|திங்கட்கிழமை|செவ்வாய்|செவ்வாய்க்கிழமை|புதன்|புதன்கிழமை|வியாழன்|வெள்ளி|சனி|நாளை";
+const PART_NEXT = '(?!\\s+(?:morning|afternoon|evening|night|subah|dopahar|shaam|sham|सुबह|दोपहर|शाम))';
+const AWAY = /(?<![\p{L}\p{M}])(?:out of (?:town|station|city)|travell?ing|away|on (?:leave|vacation|holiday)|not (?:at |in )?(?:home|town|here)|back (?:on|by)|(?:come|coming|return|returning|be) back|gaon|gaav|bahar|baahar|wapas aa\p{L}*|shaadi me(?:in)?|गाँव|गांव|बाहर|वापस आ[\p{L}\p{M}]*)(?![\p{L}\p{M}])|வெளியூர|ஊர்ல இல்ல|ஊரில் இல்லை/iu;
+/** "Till Monday, come after that", "after Monday", "somvar ke baad": the day after the one named. */
+const PAST_DAY = [w(`(?:till|until|til|upto|up to) (?:${DAY})(?=[^.!?]*(?:after|then|later))`), w(`after (?:${DAY})${PART_NEXT}`), w(`(?:${DAY}) (?:ke|k|के) (?:baad|bad|बाद)`), w(`(?:${DAY}) (?:tak|तक)(?=[^.!?]*(?:uske baad|baad me|bahar|baahar|nahi|नहीं|बाहर|उसके बाद))`), w(`(?:திங்கள்|செவ்வாய்|புதன்|வியாழன்|வெள்ளி|சனி)[\\p{L}\\p{M}]*\\s*(?:வரை|அப்புறம்|பிறகு)`, true)];
+
+const RETURN_DAY = new RegExp(`(?<![\\p{L}\\p{M}])(?:(?:${DAY}) (?:tak|ko|तक|को) (?:wapas|वापस)[^,.!?।]*|(?:back|return(?:ing)?|home) (?:on|by|till|until) (?:${DAY}))`, 'giu');
+
 export function parseWhen(input: string, today: string): WhenParse {
   const t = normaliseSpoken(asciiDigits(input));
   const out: WhenParse = {};
@@ -181,7 +191,10 @@ export function parseWhen(input: string, today: string): WhenParse {
   if (hours) { out.hours = hours; if (!out.part) out.part = partOfHours(hours); }
   if (!out.part && ANYTIME.some((re) => re.test(t))) out.anytime = true;
 
-  if (dates.length === 1) out.date = dates[0];
+  if (AWAY.test(t)) out.away = true;
+  // "Back by Monday, send it Tuesday": Monday is the journey, not the delivery.
+  if (out.away && dates.length > 1) { const sent = t.replace(RETURN_DAY, ' '); if (sent !== t) return { ...parseWhen(sent, today), away: true }; }
+  if (dates.length === 1) out.date = PAST_DAY.some((re) => re.test(rest)) ? addDays(dates[0]!, 1) : dates[0]!;
   else if (dates.length > 1) out.alternatives = dates.sort();
   return out;
 }
