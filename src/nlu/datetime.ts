@@ -1,4 +1,5 @@
 import { addDays, diffDays, weekday } from '../lib/clock.js';
+import { normaliseSpoken } from './spoken.js';
 import { asciiDigits } from '../safety/pii.js';
 
 export type PartOfDay = 'morning' | 'afternoon' | 'evening';
@@ -116,7 +117,7 @@ export function partOfHours(h: NonNullable<WhenParse['hours']>): PartOfDay {
 }
 
 export function parseWhen(input: string, today: string): WhenParse {
-  const t = asciiDigits(input).normalize('NFC');
+  const t = normaliseSpoken(asciiDigits(input));
   const out: WhenParse = {};
   const dates: string[] = [];
   const add = (d: string) => { if (!dates.includes(d)) dates.push(d); };

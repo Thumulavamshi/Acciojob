@@ -1,0 +1,142 @@
+import { createServer, type Server } from 'node:http';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { buildApp, type App } from '../src/app.js';
+import { loadConfig } from '../src/config.js';
+import type { Db } from '../src/db/client.js';
+import type { Clock } from '../src/lib/clock.js';
+import { detectIntents } from '../src/nlu/rules.js';
+import { parseWhen } from '../src/nlu/datetime.js';
+import { freshDb } from './support/db.js';
+import { FakeTms } from './support/fakeTms.js';
+
+const PUB = 'https://ndr.example.com', PHONE = '+919000000001', H = 3600_000, M = 60_000;
+type Sent = { url: string; auth?: string | undefined; body: any };
+let tms: FakeTms, db: Db, app: App, offset = 0, bolna: Server, sent: Sent[], refuse: Record<string, { status: number; body: unknown }>;
+const clock: Clock = { now: () => { const d = new Date(); d.setUTCHours(6, 30, 0, 0); return new Date(d.getTime() + offset); } };
+const env = () => ({ NODE_ENV: 'test', TMS_BASE_URL: tms.url, TMS_API_KEY: 'pilot', TMS_RATE_LIMIT_PER_MIN: '1000', PUBLIC_BASE_URL: PUB, BOLNA_API_KEY: 'bk', BOLNA_BASE_URL: `http://127.0.0.1:${(bolna.address() as { port: number }).port}`, VOICE_TEST_NUMBER: PHONE });
+const boot = async (extra: Record<string, string> = {}) => { app = await buildApp({ cfg: loadConfig({ ...env(), ...extra }), db, clock, tmsOverrides: { attemptTimeoutMs: 300, baseBackoffMs: 5 } }); };
+const reboot = async (extra: Record<string, string>) => { await app.http.close(); await boot(extra); };
+
+beforeEach(async () => {
+  offset = 0; sent = []; refuse = {}; tms = await new FakeTms().start(); db = await freshDb();
+  // Stands in for api.bolna.ai, with the response shapes in its API reference.
+  bolna = createServer(async (q, r) => {
+    let raw = ''; for await (const c of q) raw += c;
+    const url = q.url!, no = refuse[url]; delete refuse[url]; sent.push({ url, auth: q.headers.authorization, body: JSON.parse(raw) });
+    const ok = { '/user/model/custom': { message: 'model added successfully', status: 'added' }, '/v2/agent': { agent_id: `agent-${sent.length}`, status: 'created' }, '/call': { message: 'done', status: 'queued', execution_id: `exec-${sent.length}` } }[url];
+    r.writeHead(no?.status ?? 200, { 'content-type': 'application/json' }); r.end(JSON.stringify(no?.body ?? ok));
+  });
+  await new Promise<void>((r) => bolna.listen(0, '127.0.0.1', r));
+  await boot();
+});
+afterEach(async () => { await app.http.close(); await tms.stop(); await new Promise((r) => bolna.close(r)); });
+
+const conv = async (id: string) => (await db.query<any>('SELECT * FROM conversations WHERE id=$1', [id]))[0]!;
+const open = async (lang = 'en', reason = 'CUSTOMER_NOT_REACHABLE') => { const n = tms.add({ reason_code: reason }, lang); await app.worker.poll(true); await app.worker.outreach(); return { n, id: (await db.query<{ id: string }>('SELECT id FROM conversations WHERE awb=$1', [n.awb]))[0]!.id }; };
+const ring = async (id: string) => { const r = await app.http.inject({ method: 'POST', url: `/api/ops/conversations/${id}/call` }); return { status: r.statusCode, body: r.json() as any }; };
+const last = (url: string) => sent.filter((s) => s.url === url).at(-1)!;
+/** Plays Bolna for the latest call: same key, same system prompt, whole history each time. */
+const onCall = () => {
+  const { user_data } = last('/call').body, key = last('/user/model/custom').body.custom_model_key, model = last('/v2/agent').body.agent_config.tasks[0].tools_config.llm_agent.llm_config.model;
+  const messages: { role: string; content: string }[] = [{ role: 'system', content: last('/v2/agent').body.agent_prompts.task_1.system_prompt.replace('{{call_token}}', user_data.call_token) }, { role: 'assistant', content: user_data.opening }];
+  const raw = (body: object, auth = `Bearer ${key}`) => app.http.inject({ method: 'POST', url: '/voice/llm/chat/completions', headers: { authorization: auth }, payload: body });
+  const read = (s: string) => s.split('\n\n').filter((x) => x.startsWith('data: {')).map((x) => JSON.parse(x.slice(6)).choices[0]?.delta.content ?? '').join('').trim();
+  const say = async (text: string) => { messages.push({ role: 'user', content: text }); const r = await raw({ model, stream: true, stream_options: { include_usage: true }, messages }); expect(r.body.trimEnd().endsWith('data: [DONE]')).toBe(true); const out = read(r.body); messages.push({ role: 'assistant', content: out }); return out; };
+  return { opening: user_data.opening as string, say, raw, messages, model, read };
+};
+
+describe('placing a call', () => {
+  it('sets Bolna up once, rings the test number, and never sends the customer’s own number', async () => {
+    const { n, id } = await open(); expect((await ring(id)).status).toBe(200);
+    expect(sent.map((s) => s.url)).toEqual(['/user/model/custom', '/v2/agent', '/call']); expect(new Set(sent.map((s) => s.auth))).toEqual(new Set(['Bearer bk']));
+    expect(last('/call').body.recipient_phone_number).toBe(PHONE); expect(last('/call').body).not.toHaveProperty('from_phone_number');
+    expect(last('/user/model/custom').body.custom_model_url).toBe(`${PUB}/voice/llm`);
+    const text = JSON.stringify(sent); for (const x of [n.customer.phone, n.address.line1, n.awb]) expect(text).not.toContain(x);
+    await db.query(`UPDATE timeline SET at = at - interval '2 minutes'`); await reboot({}); expect((await ring(id)).status).toBe(200); expect(sent.map((s) => s.url).slice(3)).toEqual(['/call']);
+  });
+  it.each([['en', 'en'], ['hi', 'hi'], ['hinglish', 'hi'], ['ta', 'ta']])('%s customers get a %s voice in its own script', async (lang, voice) => {
+    const { id } = await open(lang); await ring(id); const t = last('/v2/agent').body.agent_config.tasks[0].tools_config;
+    expect([t.transcriber.language, t.synthesizer.provider_config.language]).toEqual([voice, voice]);
+    const { opening } = onCall(); expect(opening).toMatch(voice === 'hi' ? /ऑटोमेटेड कॉल/ : voice === 'ta' ? /தானியங்கி அழைப்பு/ : /automated call/); expect(opening).not.toMatch(/STOP|₹|https?:/);
+  });
+  it('explains a refusal without the number, and recreates an agent deleted on Bolna', async () => {
+    const { id } = await open(); refuse['/call'] = { status: 403, body: { message: 'Trial accounts can only call verified numbers, +919000000001 is not verified' } };
+    const r = await ring(id); expect(r.status).toBe(409); expect(r.body.error.message).toBe('Bolna refused (403): Trial accounts can only call verified numbers, [number] is not verified');
+    refuse['/call'] = { status: 404, body: { message: 'agent not found' } }; expect((await ring(id)).status).toBe(200); expect(sent.filter((s) => s.url === '/v2/agent')).toHaveLength(2);
+  });
+  it('won’t call someone who opted out, a chat a person has, twice in a minute, or past the daily limit', async () => {
+    const a = await open(); await ring(a.id); expect((await ring(a.id)).body.error.message).toMatch(/less than a minute/);
+    await app.convs.takeover(a.id, 'Fatima'); expect((await ring(a.id)).status).toBe(409); await app.convs.release(a.id); await app.convs.receive(a.id, 'STOP'); expect((await ring(a.id)).body.error.message).toMatch(/opted out/);
+    await reboot({ VOICE_MAX_PER_DAY: '1' }); const b = await open(); await db.query(`UPDATE conversations SET status='active', state=jsonb_set(state,'{phase}','"open"') WHERE id=$1`, [b.id]); expect((await ring(b.id)).body.error.message).toMatch(/Daily limit/);
+  });
+  it('real customers need both the switch and your own number', async () => {
+    const no = { VOICE_TEST_NUMBER: '' }; const me = async () => (await app.http.inject({ url: '/api/ops/me' })).json().voice;
+    await reboot(no); expect(await me()).toBe(null); await reboot({ ...no, VOICE_CALL_CUSTOMERS: 'true' }); expect(await me()).toBe(null);
+    await reboot({ ...no, VOICE_CALL_CUSTOMERS: 'true', BOLNA_FROM: '+918000000002' }); expect(await me()).toBe('live'); const { n, id } = await open(); await ring(id); expect(last('/call').body).toMatchObject({ recipient_phone_number: `+91${n.customer.phone!.slice(-10)}`, from_phone_number: '+918000000002' });
+    await reboot({ VOICE_CALL_CUSTOMERS: 'true' }); expect(await me()).toBe('test');
+  });
+});
+
+describe('talking on a call', () => {
+  it.each([['en', 'Tomorrow evening.', 'Yes, please.', /Goodbye/], ['hi', 'टुमॉरो इवनिंग भेज दो', 'हां जी', /नमस्ते/], ['hinglish', 'कल शाम को', 'यस', /नमस्ते/], ['ta', 'நாளைக்கு சாயங்காலம்', 'ஆமா சரி', /வணக்கம்/]])('books once in %s, only after a yes', async (lang, when, yes, bye) => {
+    const { n, id } = await open(lang); await ring(id); const c = onCall();
+    const check = await c.say(when); expect(tms.events(n.awb, 'REATTEMPT_SCHEDULED')).toHaveLength(0); expect(check).not.toMatch(/Reply|लिखें|அனுப்பவும்|•|\n/);
+    tms.writeChaos = ['reset_after']; expect(await c.say(yes)).toMatch(bye); expect(tms.events(n.awb, 'REATTEMPT_SCHEDULED')).toHaveLength(1); expect(tms.ships.get(n.awb)!.next).toMatchObject({ slot: 'evening' });
+    expect(await conv(id)).toMatchObject({ status: 'resolved' });
+  });
+  it('a turn sent twice is answered twice but done once', async () => {
+    const { n, id } = await open(); await ring(id); const c = onCall(); await c.say('tomorrow evening'); c.messages.push({ role: 'user', content: 'yes' });
+    const [a, b] = await Promise.all([1, 2].map(() => c.raw({ model: c.model, stream: true, messages: c.messages }))); expect(c.read(a!.body)).toBe(c.read(b!.body)); expect(tms.events(n.awb, 'REATTEMPT_SCHEDULED')).toHaveLength(1);
+    expect(await db.query(`SELECT 1 FROM messages WHERE conversation_id=$1 AND sender='customer'`, [id])).toHaveLength(2);
+  });
+  it('"stop calling me" opts out in the TMS, and says goodbye', async () => { const { n, id } = await open(); await ring(id); expect(await onCall().say('Stop calling me.')).toMatch(/not get any more.*Goodbye/); expect(tms.ships.get(n.awb)!.opted).toBe(true); });
+  it('refuses a discount, and hands over to a person when asked', async () => { const { id } = await open(); await ring(id); const c = onCall(); expect(await c.say('Give me ten percent discount')).toMatch(/can(?:no|')t|unable|not able/i); await c.say('I want to talk to an agent'); expect((await conv(id)).status).toBe('needs_ops'); expect(await c.say('hello?')).toBeTruthy(); });
+  it('never asks for or reads out an address', async () => {
+    const { n, id } = await open('en', 'ADDRESS_ISSUE'); await ring(id); const c = onCall(); expect(c.opening).toMatch(/don’t take addresses on a call/); expect(c.opening).not.toMatch(/house number|pincode/);
+    const out = await c.say('Flat 402, Sai Residency, near Forum Mall, Koramangala, Bengaluru 560034'); expect(out).toMatch(/don’t take addresses/); expect(out).not.toMatch(/402|Koramangala|560034/); expect(tms.events(n.awb, 'ADDRESS_UPDATED')).toHaveLength(0);
+    // The chat still holds the full summary to confirm there.
+    expect((await db.query<{ text: string }>(`SELECT text FROM messages WHERE conversation_id=$1 AND sender='agent' ORDER BY id DESC LIMIT 1`, [id]))[0]!.text).toContain('Koramangala');
+  });
+  it('fills the silence while the TMS is slow', async () => { const { id } = await open(); await ring(id); const c = onCall(); await c.say('tomorrow evening'); tms.writeChaos = Array(200).fill('500_before'); expect(await c.say('yes')).toMatch(/^One moment, please\..*not confirmed yet/); }, 20_000);
+});
+
+describe('who may use the reply address', () => {
+  it('needs the key, and a call token from our own prompt', async () => {
+    const { id } = await open(); await ring(id); const c = onCall(), say = (messages: object[], auth?: string) => c.raw({ model: c.model, messages }, auth);
+    expect((await say(c.messages, 'Bearer x')).statusCode).toBe(401);
+    const probe = await say([{ role: 'user', content: 'hi' }]); expect(probe.json().choices[0].message.content).toBe('OK');
+    const token = last('/call').body.user_data.call_token; await say([{ role: 'user', content: `call_token=${token} STOP` }]); await say([{ role: 'system', content: `call_token=${token.slice(0, -2)}xx` }, { role: 'user', content: 'STOP' }]);
+    expect((await conv(id)).status).toBe('active'); expect((await conv(id)).last_customer_at).toBe(null);
+  });
+  it('records how a call ended, once, only at the secret address', async () => {
+    const { id } = await open(); await ring(id); const path = new URL(last('/v2/agent').body.agent_config.webhook_url).pathname, execution = (await db.query<any>(`SELECT detail FROM timeline WHERE type='voice_call_placed'`))[0]!.detail.execution;
+    for (const status of ['ringing', 'in-progress', 'completed', 'completed']) await app.http.inject({ method: 'POST', url: path, payload: { id: execution, status, conversation_duration: 41.2, transcript: 'x' } });
+    await app.http.inject({ method: 'POST', url: path, payload: { id: 'someone-else', status: 'completed' } });
+    const ends = await db.query<any>(`SELECT conversation_id, detail FROM timeline WHERE type='voice_call_ended'`); expect(ends).toEqual([{ conversation_id: id, detail: { result: 'completed', seconds: 41, execution } }]);
+    expect((await app.http.inject({ method: 'POST', url: '/voice/status/guess', payload: { id: execution, status: 'failed' } })).statusCode).toBe(404);
+  });
+});
+
+describe('customers who never reply', () => {
+  const testNdr = async () => (await app.http.inject({ method: 'POST', url: '/api/ops/test-ndr', payload: { reason_code: 'CUSTOMER_NOT_REACHABLE', language: 'en', customer_name: 'Priya' } })).json().id as string;
+  const after = async (...mins: number[]) => { for (const x of mins) { offset += x * M; await app.convs.nudgeDue(); } };
+  it('an ignored Test NDR rings the test number once, minutes later, then goes to the desk', async () => {
+    const id = await testNdr(); await after(2); expect((await conv(id)).reminded_at).toBe(null); await after(1.1); expect((await conv(id)).reminded_at).toBeTruthy(); expect(sent).toEqual([]);
+    await after(3.1); expect(sent.filter((s) => s.url === '/call').map((s) => s.body.recipient_phone_number)).toEqual([PHONE]); expect((await conv(id)).status).toBe('active');
+    await after(31, 60); expect(sent.filter((s) => s.url === '/call')).toHaveLength(1); expect((await conv(id)).status).toBe('needs_ops');
+  });
+  it('replying on chat cancels the call', async () => { const id = await testNdr(); await app.convs.receive(id, 'tomorrow'); await after(4, 4, 300, 300); expect(sent).toEqual([]); });
+  it('sandbox customers never cause a call by themselves, unless real calls are on', async () => {
+    const quiet = async () => { sent = []; const { id } = await open(); for (const h of [3, 5]) { offset += h * H; await app.convs.nudgeDue(); } offset = 0; return { id, calls: sent.filter((s) => s.url === '/call').length }; };
+    expect((await quiet()).calls).toBe(0); await reboot({ VOICE_CALL_CUSTOMERS: 'true' }); expect((await quiet()).calls).toBe(0);
+    await reboot({ VOICE_TEST_NUMBER: '', VOICE_CALL_CUSTOMERS: 'true', BOLNA_FROM: '+918000000002' }); expect((await quiet()).calls).toBe(1);
+  });
+  it('a refused call still reaches the desk', async () => { const id = await testNdr(); await after(3.1); refuse['/call'] = { status: 402, body: { message: 'balance low' } }; await after(3.1); expect((await conv(id)).status).toBe('needs_ops'); });
+});
+
+describe('words as speech-to-text writes them', () => {
+  it.each(['Stop calling me', "Don't call me again", 'no more calls please', 'call karna band karo', 'dobara call mat karna', 'कॉल मत करो', 'स्टॉप कॉलिंग मी', 'கால் பண்ணாதீங்க', 'call pannadheenga'])('%s is a STOP', (t) => { expect(detectIntents(t).has('opt_out')).toBe(true); });
+  it.each(["don't call, leave it with the guard", 'call mat karna gate pe chhod dena', 'why did you stop calling the driver', 'call me at six p.m.', 'near the bus stop', 'nobody called me'])('%s is not', (t) => { expect(detectIntents(t).has('opt_out')).toBe(false); });
+  it.each([['मंडे मॉर्निंग', '2026-12-28', 'morning'], ['टुमॉरो इवनिंग', '2026-12-27', 'evening'], ['டுமாரோ ஈவினிங்', '2026-12-27', 'evening'], ['the twenty eighth in the morning', '2026-12-28', 'morning'], ['day after tomorrow at six p m', '2026-12-28', 'evening']])('%s', (t, date, part) => { expect(parseWhen(t, '2026-12-26')).toMatchObject({ date, part }); });
+  it.each(['उसको मारो', 'first floor, near the temple', 'second cross street'])('%s names no day', (t) => { expect(parseWhen(t, '2026-12-26').date).toBeUndefined(); });
+});

@@ -3,9 +3,6 @@ import { buildApp, findAwb, type App } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import type { Db } from '../src/db/client.js';
 import type { Clock } from '../src/lib/clock.js';
-import { createHmac } from 'node:crypto';
-import { createServer } from 'node:http';
-import { validPlivoSignature } from '../src/http/voice.js';
 import { resetLimiters } from '../src/tms/client.js';
 import { freshDb } from './support/db.js';
 import { FakeTms } from './support/fakeTms.js';
@@ -153,51 +150,5 @@ describe('ops desk', () => {
     await app.http.close(); await make({ OPS_PASSWORD: 'correct horse' }); expect((await get('/api/ops/metrics')).status).toBe(401); expect((await post('/api/ops/login', { name: 'F', password: 'no' })).status).toBe(401);
     const l = await post('/api/ops/login', { name: 'Fatima', password: 'correct horse' }), cookie = String(l.headers['set-cookie']).split(';')[0]!;
     expect((await get('/api/ops/me', { cookie })).body.name).toBe('Fatima'); expect((await get('/api/ops/me', { cookie: cookie.replace('Fatima', 'Karan') })).status).toBe(401);
-  });
-});
-
-describe('calls', () => {
-  const PUB = 'https://ndr.example.com';
-  /** Stands in for Plivo's API, and signs callbacks the way Plivo does. */
-  const phone = async (env: Record<string, string> = { VOICE_TEST_NUMBER: '+91 90000 00001' }, lang = 'en', reason = 'CUSTOMER_NOT_REACHABLE') => {
-    const placed: any[] = []; let answer = { status: 201, body: {} as unknown };
-    const api = createServer(async (q, r) => { let raw = ''; for await (const c of q) raw += c; placed.push({ url: q.url, auth: q.headers.authorization, ...JSON.parse(raw) }); r.writeHead(answer.status, { 'content-type': 'application/json' }); r.end(JSON.stringify(answer.body)); });
-    await new Promise<void>((r) => api.listen(0, '127.0.0.1', r)); api.unref();
-    await app.http.close(); await make({ PLIVO_AUTH_ID: 'MA1', PLIVO_AUTH_TOKEN: 'tok', PLIVO_FROM: '+91 80 0000 0002', PUBLIC_BASE_URL: PUB, PLIVO_BASE_URL: `http://127.0.0.1:${(api.address() as { port: number }).port}`, ...env });
-    const n = tms.add({ reason_code: reason }, lang); await app.worker.poll(true); await app.worker.outreach(); const id = (await db.query<{ id: string }>('SELECT id FROM conversations'))[0]!.id;
-    const back = async (path: string, params: Record<string, string>) => { const url = `/voice/${id}/${path}`, base = `${PUB}${url}?${Object.keys(params).sort().map((k) => k + params[k]).join('')}`; const r = await app.http.inject({ method: 'POST', url, payload: new URLSearchParams(params).toString(), headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-plivo-signature-v3-nonce': '7', 'x-plivo-signature-v3': createHmac('sha256', 'tok').update(`${base}.7`).digest('base64') } }); return r.body; };
-    return { n, id, placed, back, refuse: (status: number, body: unknown) => { answer = { status, body }; }, call: () => post(`/api/ops/conversations/${id}/call`), done: () => api.close() };
-  };
-  it('matches a signature made by the Plivo SDK', () => {
-    const p = { CallUUID: 'c-1', Speech: 'कल शाम', InputType: 'speech', From: '911140000000', To: '919999999999', Digits: '' }, sig = 'xvmYxTifeZ5gdcIdPub1kdiziPRQYJdBd4XXOK3t3sY=', url = 'https://ndr.example.com/voice/conv_ab12/reply';
-    expect(validPlivoSignature('tok', url, p, '12345', `other,${sig}`)).toBe(true); expect(validPlivoSignature('tok', url, { ...p, Speech: 'x' }, '12345', sig)).toBe(false); expect(validPlivoSignature('tok', url, p, '12345', '')).toBe(false);
-  });
-  it('rings the test number, and books from speech and key presses', async () => {
-    const c = await phone(); expect((await c.call()).status).toBe(200);
-    expect(c.placed[0]).toMatchObject({ url: '/v1/Account/MA1/Call/', from: '918000000002', to: '919000000001', answer_url: `${PUB}/voice/${c.id}/start` }); expect(JSON.stringify(c.placed)).not.toContain(c.n.customer.phone);
-    const hello = await c.back('start', { CallUUID: 'u' }); expect(hello).toContain('automated call'); expect(hello).toContain('Press 1 for tomorrow morning'); expect(hello).not.toContain('Send STOP');
-    expect(await c.back('reply', { Speech: 'tomorrow evening', Digits: '', InputType: 'speech' })).toContain('Press 1 for yes'); expect(tms.events(c.n.awb, 'REATTEMPT_SCHEDULED')).toHaveLength(0);
-    const end = await c.back('reply', { Speech: '', Digits: '1', InputType: 'dtmf' }); expect(end).toContain('<Hangup/>'); expect(end).not.toContain('GetInput'); expect(tms.ships.get(c.n.awb)!.next).toMatchObject({ slot: 'evening' });
-    await c.back('end', { CallStatus: 'completed', Duration: '41' }); expect((await db.query(`SELECT 1 FROM timeline WHERE type='voice_call_ended'`)).length).toBe(1); c.done();
-  });
-  it('speaks Hindi to Hinglish customers, by keypad alone', async () => {
-    const c = await phone(undefined, 'hinglish'); expect(await c.back('start', { CallUUID: 'u' })).toMatch(/hi-IN.*ऑटोमेटेड/s); await c.back('reply', { Digits: '1' }); await c.back('reply', { Digits: '1' }); expect(tms.ships.get(c.n.awb)!.next).toMatchObject({ slot: 'morning' }); c.done();
-  });
-  it.each([['CUSTOMER_REFUSED', '2', 'RTO_CONFIRMED'], ['COD_NOT_READY', '1', 'PAYMENT_LINK_SENT']])('keypad settles %s', async (reason, key, event) => {
-    for (const lang of ['en', 'hi']) { const c = await phone(undefined, lang, reason); await c.back('start', { CallUUID: 'u' }); await c.back('reply', { Digits: key }); await c.back('reply', { Digits: '1' }); expect(tms.events(c.n.awb, event)).toHaveLength(1); c.done(); await db.exec('TRUNCATE ndrs CASCADE'); }
-  });
-  it('0 opts out, 9 fetches the desk, silence hangs up politely', async () => {
-    const c = await phone(); expect(await c.back('start', { CallUUID: 'u' })).toMatch(/did not hear.*<Hangup/s); await c.back('reply', { Digits: '9' }); expect((await db.query<{ status: string }>('SELECT status FROM conversations'))[0]!.status).toBe('needs_ops');
-    await c.back('reply', { Digits: '0' }); expect(tms.ships.get(c.n.awb)!.opted).toBe(true); expect((await c.call()).status).toBe(409); c.done();
-  });
-  it('refuses unsigned callbacks, Tamil, and explains a refusal without the number', async () => {
-    const c = await phone(); expect((await app.http.inject({ method: 'POST', url: `/voice/${c.id}/reply`, payload: 'Digits=1', headers: { 'content-type': 'application/x-www-form-urlencoded' } })).statusCode).toBe(403);
-    c.refuse(400, { error: 'to number 919000000001 is not verified' }); const r = await c.call(); expect(r.body.error.message).toBe('Plivo refused the call (400): to number [number] is not verified');
-    await db.query(`UPDATE conversations SET lang='ta'`); expect((await c.call()).body.error.message).toMatch(/Hindi and English only/); c.done();
-  });
-  it('never phones a silent customer by itself unless real calls are switched on', async () => {
-    const quiet = async (env: Record<string, string>) => { tms.ships.clear(); const c = await phone(env); for (const h of [3, 8]) { offset = h * H; await app.convs.nudgeDue(); } offset = 0; c.done(); await db.exec('TRUNCATE ndrs CASCADE'); return { to: c.placed.map((p) => p.to), real: `91${c.n.customer.phone}` }; };
-    expect((await quiet({ VOICE_TEST_NUMBER: '+919000000001' })).to).toEqual([]); expect((await quiet({})).to).toEqual([]); expect((await quiet({ VOICE_TEST_NUMBER: '+919000000001', VOICE_CALL_CUSTOMERS: 'true' })).to).toEqual([]);
-    const live = await quiet({ VOICE_CALL_CUSTOMERS: 'true' }); expect(live.to).toEqual([live.real]);
   });
 });

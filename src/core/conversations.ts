@@ -34,8 +34,10 @@ const REASONS: ReasonCode[] = ['CUSTOMER_NOT_REACHABLE', 'ADDRESS_ISSUE', 'FUTUR
 
 export class Conversations {
   readonly writeBack: WriteBack;
-  /** Set when telephony is configured: one call to a customer who never replied, before the desk gets it. */
-  callSilent?: (conv: ConvRow) => Promise<void>;
+  /** Set when calls are configured: one call to a customer who never replied, before the desk gets it. */
+  callSilent?: { allowed: (source: string) => boolean; place: (conv: ConvRow) => Promise<void> };
+  /** A demo can't wait hours: an ignored Test NDR that will ring the test number moves in minutes. */
+  private waitMin(source: string, usual: number): number { return source === 'test' && this.cfg.VOICE_TEST_NUMBER && this.callSilent?.allowed(source) ? Math.min(usual, this.cfg.VOICE_TEST_WAIT_MIN) : usual; }
   private mutex = new KeyedMutex();
   constructor(private db: Db, private cfg: Config, readonly tenants: Tenants, private bus: Bus, private llm: LlmClient | undefined, private clock: Clock = systemClock) {
     this.writeBack = new WriteBack(db, (t) => tenants.client(t), async (s) => {
@@ -112,7 +114,7 @@ export class Conversations {
           `INSERT INTO conversations(id, tenant_id, ndr_id, awb, channel, chat_token, status, outcome, lang, state, created_at, next_nudge_at)
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
           [newId('conv'), tenantId, ndrId, ndr.awb, channel, randomBytes(18).toString('base64url'), blocked ? 'opted_out' : 'active', blocked ? 'opt_out' : null, opened.state.lang, JSON.stringify(opened.state), now,
-            channel === 'eval' || blocked ? null : new Date(now.getTime() + this.cfg.REMINDER_AFTER_MIN * 60_000)]))[0]!;
+            channel === 'eval' || blocked ? null : new Date(now.getTime() + this.waitMin(ndr.source, this.cfg.REMINDER_AFTER_MIN) * 60_000)]))[0]!;
         await addTimeline(q, { tenantId, awb: ndr.awb, conversationId: row.id, type: blocked ? 'outreach_suppressed' : 'conversation_started', actor, detail: blocked ? { why: 'customer opted out earlier' } : { reason: c.reason, lang: opened.state.lang, channel } });
         return row;
       });
@@ -123,7 +125,7 @@ export class Conversations {
   }
 
   // ── inbound customer message ──
-  async receive(conversationId: string, text: string, o: { clientId?: string; budgetMs?: number } = {}): Promise<{ replies: Reply[]; status: ConvStatus; duplicate?: boolean }> {
+  async receive(conversationId: string, text: string, o: { clientId?: string; budgetMs?: number; nativeScript?: boolean } = {}): Promise<{ replies: Reply[]; status: ConvStatus; duplicate?: boolean }> {
     return this.mutex.run(conversationId, async () => {
       const { conv, ndr } = await this.load(conversationId);
       const ins = await this.db.query<{ id: number }>(`INSERT INTO messages(conversation_id, sender, text, client_id) VALUES ($1,'customer',$2,$3) ON CONFLICT DO NOTHING RETURNING id`, [conv.id, text, o.clientId ?? null]);
@@ -139,7 +141,7 @@ export class Conversations {
       const c = await this.caseFor(ndr);
       const now = this.clock.now();
       const ports: AgentPorts = {
-        today: istDate(now), hour: istHour(now), llm: conv.status === 'human' ? undefined : this.llm,
+        today: istDate(now), hour: istHour(now), llm: conv.status === 'human' ? undefined : this.llm, nativeScript: o.nativeScript,
         checkPincode: (p) => this.pincode(conv.tenant_id, p, o.budgetMs ?? this.cfg.WRITE_BUDGET_MS),
         execute: (ops) => this.execute(conv, ndr, ops, o.budgetMs ?? this.cfg.WRITE_BUDGET_MS),
       };
@@ -267,8 +269,8 @@ export class Conversations {
         const { conv, ndr } = await this.load(d.id);
         if (conv.status !== 'active' || !conv.next_nudge_at || conv.next_nudge_at > this.clock.now()) return;
         if (conv.reminded_at) {
-          if (this.callSilent && !conv.last_customer_at && !quiet && !(await this.db.query(`SELECT 1 FROM timeline WHERE conversation_id=$1 AND type='voice_call_placed'`, [conv.id])).length) {
-            const called = await this.callSilent(conv).then(() => true, () => false);
+          if (this.callSilent?.allowed(ndr.source) && !conv.last_customer_at && !quiet && !(await this.db.query(`SELECT 1 FROM timeline WHERE conversation_id=$1 AND type='voice_call_placed'`, [conv.id])).length) {
+            const called = await this.callSilent.place(conv).then(() => true, (e: Error) => { logger.warn({ why: e.message }, 'automatic call failed; the desk gets the chat'); return false; });
             if (called) { await this.db.query('UPDATE conversations SET next_nudge_at=$2 WHERE id=$1', [conv.id, new Date(this.clock.now().getTime() + 30 * 60_000)]); return; }
           }
           if (!conv.outcome) await this.db.query(`UPDATE conversations SET outcome='no_reply' WHERE id=$1`, [conv.id]);
@@ -277,7 +279,7 @@ export class Conversations {
         }
         if (await this.suppressed(this.db, ndr, conv.channel)) { conv.state.phase = 'opted_out'; await this.save(conv, conv.state, 'opted_out'); return; }
         // Claim before sending: a crash here loses a reminder rather than sending two.
-        await this.db.query('UPDATE conversations SET reminded_at=$2, next_nudge_at=$3 WHERE id=$1', [conv.id, this.clock.now(), new Date(this.clock.now().getTime() + this.cfg.ESCALATE_AFTER_MIN * 60_000)]);
+        await this.db.query('UPDATE conversations SET reminded_at=$2, next_nudge_at=$3 WHERE id=$1', [conv.id, this.clock.now(), new Date(this.clock.now().getTime() + (conv.last_customer_at ? this.cfg.ESCALATE_AFTER_MIN : this.waitMin(ndr.source, this.cfg.ESCALATE_AFTER_MIN)) * 60_000)]);
         await addTimeline(this.db, { tenantId: conv.tenant_id, awb: conv.awb, conversationId: conv.id, type: 'reminder_sent', actor: 'agent' });
         await this.say(this.db, conv, reminderText(await this.caseFor(ndr), conv.state, istDate(this.clock.now()), h), 'agent');
       });

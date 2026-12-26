@@ -31,20 +31,31 @@
 
 ## Turn on calls (optional)
 
-Calls go through [Plivo](https://console.plivo.com). In Render, open the service → **Environment**, add these, and save. Render redeploys by itself.
+Calls go through [Bolna](https://platform.bolna.ai) in English, Hindi and Tamil. Bolna handles the phone line and the speech; this server decides every word it says.
 
-| Variable | Where it comes from |
+1. In Bolna, verify your own phone: open any agent, click **Get a call from agent**, and enter the SMS code. On the free credits, Bolna only calls verified phones.
+2. In Bolna, create an API key under **Developers**.
+3. In Render, open the service → **Environment**, add these two and save. Render redeploys by itself.
+
+| Variable | Value |
 |---|---|
-| `PLIVO_AUTH_ID`, `PLIVO_AUTH_TOKEN` | Plivo console home page |
-| `PLIVO_FROM` | Plivo → **Phone Numbers**: the number you rented, with country code |
-| `VOICE_TEST_NUMBER` | Your own phone, with country code. **Every call rings this number** |
+| `BOLNA_API_KEY` | The key from step 2 |
+| `VOICE_TEST_NUMBER` | Your verified phone, with country code. **Every call rings this number** |
 
-On a Plivo trial, also add your phone under **Phone Numbers → Sandbox Numbers**. Then open any English, Hindi or Hinglish chat in the console and click **Call test number**.
+The app creates its own agents in Bolna on the first call. There is nothing else to set up there.
 
-- An Indian caller number needs an India account and business documents (GST certificate, certificate of incorporation or Udyam). Plivo's trial and foreign-number rules for calls to India change, so check them in the console first.
-- Callers can speak or press keys: 1 and 2 for choices, 9 for the desk, 0 to opt out.
-- Plivo has no Tamil voice, so Tamil customers go to the desk.
-- **Leave `VOICE_CALL_CUSTOMERS` off.** With it on and no test number, the app phones customers who never reply, and sandbox numbers may belong to real people.
+**Try it**
+
+- **By hand:** open any chat in the console and click **Call test number**.
+- **By itself:** create a **Test NDR** and ignore it. After about 3 minutes the chat gets its one reminder; about 3 minutes later the phone rings. This only happens between 8 am and 9 pm IST, and only for Test NDRs.
+
+**Good to know**
+
+- Addresses are not taken on a call. The caller is asked to reply in chat instead.
+- After the goodbye, the line closes by itself after about 12 seconds of silence.
+- At most 20 calls go out in 24 hours (`VOICE_MAX_PER_DAY`), so a mistake can't use up the credit.
+- If a call is refused, the console shows Bolna's reason. The usual ones are an unverified phone and an empty balance.
+- **Leave `VOICE_CALL_CUSTOMERS` off.** With it on, `BOLNA_FROM` set and no test number, the app phones customers who never reply, and sandbox numbers may belong to real people. A real pilot needs its own number on Bolna, and an Indian number needs business KYC.
 
 ## Check the test hooks
 
