@@ -87,7 +87,7 @@ If the TMS stays down for 75 seconds, the reply says the change isn't confirmed 
 - [Architecture](docs/architecture.md): how it works and why
 - [TMS behaviour](docs/tms-contract.md): what we found by probing
 - [Runbook](docs/runbook.md): deploy and operate
-- [Manual test checklist](docs/manual-test.md)
+- [Manual test guide](docs/manual-test.md)
 - [Walkthrough notes](docs/walkthrough.md)
 
 Pincode data: India Post, via the `india-pincode` package (MIT).
