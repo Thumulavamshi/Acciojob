@@ -118,9 +118,11 @@ export async function understand({ text, state, today, pii, llm }: UnderstandInp
   if (v.slot) w.part = v.slot;
   if (w.date || w.part || w.alternatives || w.anytime) merged.add('reschedule');
   const script = detectLanguage(forWhen);
+  // Models often call Roman-script Hindi just "hi". Answering in Devanagari would lose someone who typed in English letters.
+  const said = v.language === 'hi' && !/\p{Script=Devanagari}/u.test(text) ? 'hinglish' : v.language === 'ta' && !/\p{Script=Tamil}/u.test(text) ? 'tanglish' : v.language;
   return {
     ...out, intents: merged, when: w, source: 'llm', usage: res.usage,
     // Script is unambiguous; the model only settles which romanised language it is.
-    lang: requested ?? (script && (script.lang === 'hi' || script.lang === 'ta') ? script.lang : script || !isBareReply(text) ? v.language : state.lang),
+    lang: requested ?? (script && (script.lang === 'hi' || script.lang === 'ta') ? script.lang : script || !isBareReply(text) ? said : state.lang),
   };
 }

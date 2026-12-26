@@ -104,6 +104,7 @@ describe('talking on a call', () => {
     // The chat still holds the full summary to confirm there.
     expect((await db.query<{ text: string }>(`SELECT text FROM messages WHERE conversation_id=$1 AND sender='agent' ORDER BY id DESC LIMIT 1`, [id]))[0]!.text).toContain('Koramangala');
   });
+  it('waits through "ah" and "um" instead of saying it did not understand', async () => { const { id } = await open(); await ring(id); const c = onCall(); for (const t of ['Ah.', 'Um, uh', 'Hmm...', 'ம்']) expect(await c.say(t)).toBe('Yes, please go ahead.'); expect((await conv(id)).state.counts.unclear).toBe(0); expect(await c.say('Ah. Tomorrow evening.')).toMatch(/confirm/); });
   it('fills the silence while the TMS is slow', async () => { const { id } = await open(); await ring(id); const c = onCall(); await c.say('tomorrow evening'); tms.writeChaos = Array(200).fill('500_before'); expect(await c.say('yes')).toMatch(/^One moment, please\..*not confirmed yet/); }, 20_000);
 });
 
