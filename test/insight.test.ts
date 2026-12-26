@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { MESSAGES } from '../src/agent/messages.js';
+import { write, type Friday } from '../src/core/friday.js';
 import { buildApp, type App } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import type { Db } from '../src/db/client.js';
@@ -67,3 +68,21 @@ describe('promises of money', () => {
 });
 
 it('counts customers who say the courier never came', async () => { await chat('nobody came'); await chat('I was home all day', 'nobody called me'); await chat('tomorrow evening'); expect((await req('GET', '/api/ops/metrics')).body.disputes).toEqual([{ key: 'Bengaluru', n: 2 }]); });
+
+describe('the Friday note', () => {
+  it('adds up the week from what was stored', async () => {
+    await chat(`${name} evening`, 'yes'); await chat(); await chat('cancel it', 'yes'); const f = (await req('GET', '/api/ops/friday')).body as Friday;
+    expect(f).toMatchObject({ failed: 3, contacted: 3, replied: 2, rescued: 1, returned: 1, zeros: { twice: 0, after_stop: 0, money: 0 } });
+    // 3 openings and 2 replies in each of 2 chats, at ₹0.15.
+    expect(f.spend.messages).toBeCloseTo(7 * 0.15); expect(f.per_rescue).toBeCloseTo(1.05); expect(f.note).toMatch(/within the ₹10 limit/); expect(f.note).toMatch(/Nothing|nobody messaged after STOP/i);
+  });
+  const week = (o: Partial<Friday> = {}): Omit<Friday, 'note'> => ({ days: 7, failed: 1500, contacted: 1200, replied: 40, rescued: 12, returned: 3, waiting: 2, in_time: 900, timed: 1000, spend: { messages: 360, calls: 30, ai: 0, total: 390 }, per_rescue: 32.5, per_contact: 0.325, needed_rate: 0.0325, saved: { low: 1260, high: 1680 }, zeros: { twice: 0, after_stop: 0, money: 0 }, ...o });
+  it('explains a cost above the limit, and what would bring it back', () => {
+    const t = write(week()); expect(t).toMatch(/₹32\.50 per rescue, over the ₹10 limit/); expect(t).toMatch(/1,160 of 1,200 have not replied/); expect(t).toMatch(/once 3\.3% of them book a slot\. This week it was 1\.0%/); expect(t).toMatch(/at least ₹3 for every ₹1/); expect(t).toMatch(/our target and not yet a result/); expect(t).toMatch(/90% of customers were messaged within 30 minutes/);
+  });
+  it('does not hide bad news', () => {
+    expect(write(week({ zeros: { twice: 1, after_stop: 0, money: 2 } }))).toMatch(/Needs action: 1 shipment booked twice, 2 promises of money/); expect(write(week({ saved: { low: 100, high: 130 } }))).toMatch(/less than we spent/);
+    expect(write(week({ per_contact: 12, needed_rate: 1.2 }))).toMatch(/the limit can’t be met however many reply/);
+    expect(write(week({ rescued: 0, per_rescue: null }))).toMatch(/Nothing is rescued yet/);
+  });
+});

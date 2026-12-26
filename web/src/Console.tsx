@@ -20,7 +20,7 @@ export function Console() {
 function Login({ onDone }: { onDone: () => void }) {
   const [err, setErr] = useState(''), [busy, setBusy] = useState(false);
   const go = async (e: FormEvent<HTMLFormElement>) => { e.preventDefault(); const f = new FormData(e.currentTarget); setBusy(true); setErr(''); try { await api('/api/ops/login', { method: 'POST', body: { name: f.get('name'), password: f.get('password') } }); onDone(); } catch (x) { setErr((x as Error).message); } setBusy(false); };
-  return <div className="center"><form className="login" onSubmit={(e) => void go(e)}><h1>NDR Rescue</h1><label>Your name<input name="name" required maxLength={40} autoComplete="name" autoFocus /></label><label>Desk password<input name="password" type="password" required autoComplete="current-password" /></label>{err && <p className="err" role="alert">{err}</p>}<button className="btn primary" disabled={busy}>Sign in</button></form></div>;
+  return <div className="center"><form className="login" onSubmit={(e) => void go(e)}><h1>NDR Rescue</h1><label>Your name<input name="name" required maxLength={40} autoComplete="name" autoFocus /></label><label>Desk password<input name="password" type="password" required autoComplete="current-password" /></label>{err && <p className="err" role="alert">{err}</p>}<button className="btn primary" disabled={busy}>Sign in</button><p className="muted">No password? <a href="/lab">Try it as a customer</a>, no sign-in needed.</p></form></div>;
 }
 function Shell({ me }: { me: Me }) {
   const [tab, setTab] = useState<Tab>(tabFromHash), [rev, setRev] = useState(0), [err, setErr] = useState('');

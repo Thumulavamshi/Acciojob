@@ -15,7 +15,8 @@ Open the site a minute early so the server is awake. Have the lab and the signed
 | 2:10 | Console: **Desk**, open a chat, **Take over**, type an offer of 10% off | "Last year a person offered 10% and the brand billed for it. So the desk is covered too" |
 | 2:40 | **What happened?** on a booked chat | "When a booking is wrong, this shows where, and who else it hit. Then it drafts the message to Ritu" |
 | 3:15 | **Metrics**, then **Check bookings in the TMS** | "Three numbers must stay at zero. If one moves, we stop. And this is the cost per rescue against the ₹10 limit" |
-| 3:45 | Metrics footnote | "Rescued means booked, not delivered. For that I need the courier's results, and that's my first request to Karan" |
+| 3:35 | **Write Friday's note** | "Ritu said: if it's over ten rupees, I need a story for finance. This writes it, bad news included" |
+| 3:50 | Metrics footnote | "Rescued means booked, not delivered. For that I need the courier's results, and that's my first request to Karan" |
 
 ## Role-play: explaining a wrong reschedule to Ritu
 
@@ -28,13 +29,13 @@ Open the site a minute early so the server is awake. Have the lab and the signed
 | "Ops requested write" | The desk booked it |
 | Read-back and TMS agree with what they asked | The courier came at the wrong time |
 
-**What to say** (example: the customer wrote "parso", we read back Thursday, they said yes):
+**What to say.** The mistake below is real: our testing on the live site caught it, on a sandbox parcel. The customer's name and the counts are made up for the role-play.
 
-> "Ritu, we booked Mr Rao for Thursday and he wanted Friday. That's our mistake. He wrote 'parso', we read it as Thursday, and he said yes to our summary without noticing. The courier made one wasted trip.
+> "Ritu, we booked Mr Rao for Tuesday and he had asked for Monday. That's our mistake. He wrote 'परसों', the day after tomorrow. Our own rules read it correctly, but we also asked an AI model, it said Tuesday, and we trusted the model. He said yes to our summary without noticing. The courier made one wasted trip.
 >
 > Here is what I've done. Fatima's team has called him and fixed the slot. I checked every booking this week that used that word: there were 14, and two more were wrong. Both are fixed.
 >
-> From today that word is a test case, and the summary shows the weekday and the date. I'll send you the count of wrong bookings every Friday, including when it's zero."
+> From today the model can't move a day the customer named plainly, and we only ask it when our rules are unsure. That message is now a test. I'll send you the count of wrong bookings every Friday, including when it's zero."
 
 - Start with what happened to the customer, not the system.
 - Own it. "The customer confirmed" is true, and it isn't a defence.
@@ -42,14 +43,13 @@ Open the site a minute early so the server is awake. Have the lab and the signed
 - Give one change and one number she can check.
 - Don't promise it can't happen again.
 
-The names and counts above are invented for the role-play.
 
 ## Trade-offs
 
 | We chose | Over | Because | Cost |
 |---|---|---|---|
 | Templates | AI-written replies | One invented discount already cost a brand 10% | Replies sound less natural |
-| Rules first, then AI | AI for everything | Cheaper, faster, and it works when the AI is down | We maintain language rules |
+| AI only when our rules are unsure | AI on every message | On the live site the model moved a day the rules had read correctly, and the free quota ran out in minutes | We maintain language rules |
 | Read-back before every write | Booking straight away | A wrong trip costs more than one message | One extra turn |
 | One service | Queue and workers | The TMS allows 30 calls a minute | Needs splitting at much larger volume |
 | "Rescued" = slot booked, stated on screen | A bigger number | Finance will check it | The number looks smaller |
@@ -83,6 +83,7 @@ RTO rate will not move in week 1, because returns take days to close. Tell Ritu 
 ## Likely questions
 
 - **"Is 100% on the samples real?"** The rules were written with those samples in view, so it proves coverage, not accuracy on new customers.
+- **"What did testing change?"** The biggest find: "I'm not sure" booked a delivery, because it contains "sure". Now a yes counts only if nothing in the message holds it back.
 - **"What if the AI is down?"** Rules carry on alone. After repeated failures we stop calling it for a while.
 - **"What if you crash mid-booking?"** The write was saved first with a fixed key. The next process repeats the same write, and the TMS treats it as the same booking.
 - **"Two servers at once?"** The unique index and the key are in the database, so they hold for both.

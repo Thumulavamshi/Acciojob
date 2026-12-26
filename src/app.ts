@@ -11,6 +11,7 @@ import { Bus } from './core/bus.js';
 import { audit, auditAgainstTms } from './core/audit.js';
 import { investigate } from './core/investigate.js';
 import { ConsoleQueries } from './core/console.js';
+import { friday } from './core/friday.js';
 import { Conflict, Conversations, NotFound } from './core/conversations.js';
 import { Worker } from './core/sync.js';
 import { Tenants } from './core/tenants.js';
@@ -160,6 +161,7 @@ export async function buildApp({ cfg, db, llm, clock = systemClock, tmsOverrides
     });
     ops.get('/facets', async () => views.facets());
     ops.get('/metrics', async () => views.metrics());
+    ops.get('/friday', async () => { if (!pilotTenant) throw new Conflict('Set TMS_API_KEY first'); return friday(db, cfg, pilotTenant, clock.now()); });
     ops.get('/audit', async () => audit(db, pilotTenant ?? ''));
     ops.post('/audit/tms', async () => { if (!pilotTenant) throw new Conflict('Set TMS_API_KEY first'); return auditAgainstTms(db, tenants, pilotTenant); });
     ops.get<Id>('/conversations/:id/investigation', async (req) => { const c = await mine(req.params.id); const r = await investigate(db, tenants, c.tenant_id, c.id); if (!r) throw new NotFound('Nothing has been booked in this conversation'); return r; });

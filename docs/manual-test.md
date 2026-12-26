@@ -397,6 +397,9 @@ Do this between **8 am and 9 pm**, with the console open.
 | 5.5 | Take over a chat and send `I will give 10% off` | Not sent, with the reason | |
 | 5.6 | On a booked chat, click **What happened?** | Every step ticked, and a draft you can copy | |
 | 5.7 | **Metrics** → **Check bookings in the TMS** | Three zeros, and the TMS agrees | |
+| 5.8 | **Metrics** → **Write Friday’s note** | A short note with the week’s real numbers. If a rescue costs over ₹10, it says why and what would fix it | |
+| 5.9 | Test NDR, English: `tomorrow evening` → `I'm not sure` | Books nothing. Says to take your time | |
+| 5.10 | Then `yes, but call me before coming` | Booked, with the note passed to the courier | |
 
 ---
 

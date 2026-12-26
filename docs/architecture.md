@@ -46,6 +46,8 @@ There is still a gap of a few hundred milliseconds between that read and the wri
 
 **STOP by phone, not parcel.** In the pilot, STOP covers every shipment to that number. Test shipments (test hooks and **Test NDR**) use shipment-level STOP, because the sandbox gives them all the same phone.
 
+**What the model may not do.** It is asked only when the rules are unsure, it can add to their reading but not overrule it, and it can't move a day the customer named plainly. A booking also needs a clear yes from the text itself (`src/nlu/consent.ts`), whatever the model says.
+
 **Free AI with failover.** Groq answers first, using two models with separate quotas. If both are out of quota or down, Gemini takes over when it has a key, then rules alone. An endpoint that refuses rests until its quota returns. We use one account per provider: Groq's policy bans extra accounts for more quota.
 
 ## Privacy
