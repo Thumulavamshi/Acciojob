@@ -6,13 +6,13 @@
 const HI: [string, string][] = [
   ['ट[ुू]म[ॉोा]र[ोौ]', 'tomorrow'], ['टुडे', 'today'], ['म[ॉोा]र्निंग', 'morning'], ['[आअ]फ्?टरनून', 'afternoon'], ['[इई]व[े]?निंग', 'evening'], ['नाइट', 'night'],
   ['संडे', 'sunday'], ['मंडे', 'monday'], ['ट्यू[जस]\u093c?डे', 'tuesday'], ['वे[डन]्?(?:ने)?सडे|वेडन्सडे', 'wednesday'], ['थर्सडे', 'thursday'], ['फ्रा[इय]डे', 'friday'], ['सै[टच]र्?डे|सैटरडे', 'saturday'],
-  ['य[ेै]?स', 'yes'], ['नो', 'no'], ['स्ट[ॉा]प', 'stop'], ['क[ॉा]लिंग', 'calling'], ['मी', 'me'], ['रिटर्न', 'return'], ['कैं?सि?ल|कैन्सि?ल', 'cancel'], ['एनी\\s?टाइम', 'anytime'], ['पी\\.?\\s?एम\\.?', 'pm'], ['ए\\.?\\s?एम\\.?', 'am'],
+  ['य[ेै]?स', 'yes'], ['नो', 'no'], ['स्ट[ॉा]प', 'stop'], ['क[ॉा]लिंग', 'calling'], ['मी', 'me'], ['रिटर्न', 'return'], ['एजे[ंन]्?ट', 'agent'], ['कैं?सि?ल|कैन्सि?ल', 'cancel'], ['एनी\\s?टाइम', 'anytime'], ['पी\\.?\\s?एम\\.?', 'pm'], ['ए\\.?\\s?एम\\.?', 'am'],
 ];
 /** Tamil glues case endings on, so the rest of the word goes too. */
 const TA: [string, string][] = [
   ['ட[ுூ]ம[ாோ]ரோ', 'tomorrow'], ['டுடே', 'today'], ['மா?ர்னிங்', 'morning'], ['ஆஃப்டர்நூன்|ஆப்டர்நூன்', 'afternoon'], ['[ஈஇ]வ[ினீெ]*ங்', 'evening'], ['நைட்', 'night'],
   ['சண்டே', 'sunday'], ['மண்டே', 'monday'], ['டியூஸ்டே', 'tuesday'], ['வெட்னஸ்டே|வெனஸ்டே', 'wednesday'], ['தர்ஸ்டே', 'thursday'], ['ஃ?ப[ி்]ரைடே|ஃபிரைடே', 'friday'], ['சாட்டர்டே|சேட்டர்டே', 'saturday'],
-  ['எஸ்|யெஸ்', 'yes'], ['நோ', 'no'], ['ரிட்டர்ன்|ரிட்டன்', 'return'], ['கேன்சல்|கான்சல்', 'cancel'], ['எனி\\s?டைம்', 'anytime'],
+  ['எஸ்|யெஸ்', 'yes'], ['நோ', 'no'], ['ரிட்டர்ன்|ரிட்டன்', 'return'], ['ஏஜெ?[ணன]்ட்', 'agent'], ['கேன்சல்|கான்சல்', 'cancel'], ['எனி\\s?டைம்', 'anytime'],
 ];
 const EXACT = new Set(['yes', 'no', 'me', 'am', 'pm']);
 const word = (src: string, tail: boolean) => new RegExp(`(?<![\\p{L}\\p{M}])(?:${src})${tail ? '[\\p{Script=Tamil}]*' : ''}(?![\\p{L}\\p{M}])`, 'giu');

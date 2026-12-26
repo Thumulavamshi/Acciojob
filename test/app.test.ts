@@ -152,3 +152,19 @@ describe('ops desk', () => {
     expect((await get('/api/ops/me', { cookie })).body.name).toBe('Fatima'); expect((await get('/api/ops/me', { cookie: cookie.replace('Fatima', 'Karan') })).status).toBe(401);
   });
 });
+
+describe('booking from the desk', () => {
+  const desk = async () => { const n = tms.add(); await app.worker.poll(true); await app.worker.outreach(); const c = (await db.query<{ id: string; chat_token: string }>('SELECT id, chat_token FROM conversations WHERE awb=$1', [n.awb]))[0]!; await app.convs.takeover(c.id, 'Fatima'); return { n, ...c, book: (date: string, slot: string) => post(`/api/ops/conversations/${c.id}/actions`, { type: 'reattempt', date, slot }) }; };
+  const day = (add: number) => new Date(noon() + offset + 19800_000 + add * 86400_000).toISOString().slice(0, 10);
+  /** Starts on a Monday, so Sundays never get in the way. */
+  const toMonday = () => { while (new Date(noon() + offset + 19800_000).getUTCDay() !== 1) offset += 24 * H; };
+  it('refuses a slot that has passed, a past day and a Sunday, and books nothing', async () => {
+    toMonday(); const d = await desk(); // noon on a Monday
+    for (const [date, slot, why] of [[day(0), 'morning', /already passed today/], [day(-1), 'evening', /already passed/], [day(6), 'evening', /Sunday|too far/]] as const) { const r = await d.book(date, slot); expect(r.status).toBe(409); expect(r.body.error.message).toMatch(why); }
+    expect(tms.events(d.n.awb, 'REATTEMPT_SCHEDULED')).toHaveLength(0); expect((await d.book(day(0), 'evening')).body.status).toBe('ok');
+  });
+  it('tells the customer, as the team, once it is in the TMS', async () => {
+    toMonday(); const d = await desk(); await d.book(day(1), 'evening'); const m = (await get(`/api/chat/${d.chat_token}`)).body.messages.at(-1);
+    expect(m).toMatchObject({ sender: 'ops' }); expect(m.text).toMatch(/Delivery is booked for Tuesday .*evening/); expect(tms.events(d.n.awb, 'REATTEMPT_SCHEDULED')).toHaveLength(1);
+  });
+});

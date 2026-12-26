@@ -1,9 +1,10 @@
 import { randomBytes } from 'node:crypto';
 import type { Config } from '../config.js';
 import type { Db, Queryable } from '../db/client.js';
-import { handleMessage, openConversation, openingLanguage, onWriteSettled, reminderText, type AgentPorts, type PincodeResult } from '../agent/engine.js';
+import { doneMessage, handleMessage, openConversation, openingLanguage, onWriteSettled, reminderText, type AgentPorts, type PincodeResult } from '../agent/engine.js';
 import type { CaseContext, ConvState, ReasonCode, WriteOp, WriteResult } from '../agent/types.js';
 import { plainCity } from '../agent/address.js';
+import { checkDate } from '../agent/dates.js';
 import { checkPincode } from '../geo/pincode.js';
 import { istDate, istHour, systemClock, type Clock } from '../lib/clock.js';
 import { newId, stableHash } from '../lib/ids.js';
@@ -251,6 +252,11 @@ export class Conversations {
     return this.mutex.run(id, async () => {
       const { conv, ndr } = await this.load(id);
       if (conv.status !== 'human') throw new Conflict('Take over the conversation before changing the shipment');
+      if (op.type === 'reattempt') {
+        // The TMS takes a slot that has already passed, and a booking can't be changed afterwards.
+        const now = this.clock.now(), ok = checkDate(op.date, op.slot, istDate(now), istHour(now));
+        if (!ok.ok) throw new Conflict({ slot_gone: 'That time has already passed today. Pick a later one', day_past: 'That day has already passed', no_sunday: 'There are no deliveries on Sundays', too_far: 'That day is too far ahead' }[ok.problem]);
+      }
       await addTimeline(this.db, { tenantId: conv.tenant_id, awb: conv.awb, conversationId: id, type: 'ops_requested_write', actor: 'ops', detail: { op: op.type, by: who } });
       const r = await this.writeBack.submit({ tenantId: conv.tenant_id, ndrId: ndr.ndr_id, awb: ndr.awb, conversationId: id, actor: 'ops' }, op, this.cfg.WRITE_BUDGET_MS);
       if (r.status !== 'rejected') {
@@ -259,6 +265,8 @@ export class Conversations {
         if (op.type === 'reattempt') s.booked = { date: op.date, slot: op.slot };
         s.outcome = op.type === 'address' ? 'address_update' : op.type === 'opt_out' ? 'opt_out' : op.type;
         await this.save(conv, s, 'human');
+        // The customer should hear it from us, not find out when the courier turns up. If it is pending, they hear once it settles.
+        if (r.status === 'ok') await this.say(this.db, conv, doneMessage(await this.caseFor(ndr), s, op, r.paymentLink), 'ops');
       }
       return r;
     });

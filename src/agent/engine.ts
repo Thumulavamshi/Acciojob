@@ -47,6 +47,8 @@ export function openConversation(c: CaseContext, lang: Lang): TurnResult {
 export function reminderText(c: CaseContext, s: ConvState, today: string, hour: number): string {
   return new Turn(structuredClone(s), c, { today, hour } as AgentPorts).reminder();
 }
+/** What a customer is told once a write they or the desk asked for is in the TMS. */
+export const doneMessage = (c: CaseContext, s: ConvState, op: WriteOp, paymentLink?: string): string => new Turn(structuredClone(s), c, {} as AgentPorts).doneText(op, paymentLink);
 /** A write the customer was told was pending has settled: what to say, and what to ask next. */
 export function onWriteSettled(c: CaseContext, state: ConvState, op: WriteOp, ok: boolean, today: string, hour: number, paymentLink?: string): { state: ConvState; text: string } {
   const t = new Turn(structuredClone(state), c, { today, hour } as AgentPorts);
@@ -81,7 +83,7 @@ class Turn {
   constructor(public s: ConvState, private c: CaseContext, private ports: AgentPorts) {}
 
   // ── small helpers ──
-  private t(k: MsgKey, p: Record<string, string> = {}) { return say(k, this.s.lang, { ...params(this.c), ...p }); }
+  private t(k: MsgKey, p: Record<string, string> = {}) { return say(k, this.s.lang, { ...params(this.c), ...(this.s.done.includes('prepaid') ? { mode: 'online' } : {}), ...p }); }
   private reply(...parts: string[]) { this.out.push([...this.preface.splice(0), ...parts].filter(Boolean).join(' ')); }
   private note(type: string, detail?: Record<string, unknown>) { this.events.push(detail ? { type, detail } : { type }); }
   private days() { return bookableDays(this.ports.today, this.ports.hour); }
@@ -154,7 +156,7 @@ class Turn {
     }
 
     // They told us the parcel isn't theirs, so nothing they say next may change it. The desk decides.
-    if (s.phase === 'handoff' && s.handoffReason === 'wrong number') { this.reply(this.t('handoff')); return; }
+    if (s.phase === 'handoff' && s.handoffReason === 'wrong number') { this.reply(this.t('wrong_number_again')); return; }
 
     const newWhen = !!(u.when.date || u.when.part || u.when.alternatives || u.when.anytime || u.when.invalidDate);
     const newAddr = !!(u.address.line1 || u.address.landmark || u.address.pincode || u.address.badPincode);
@@ -423,6 +425,17 @@ class Turn {
   /** The only place that writes to the TMS, reached only from an explicit yes. */
   private async commit(ops: WriteOp[]): Promise<void> {
     const s = this.s;
+    // A "yes" can arrive days after the question. The slot it agrees to may be gone by now.
+    const slot = ops.find((o) => o.type === 'reattempt');
+    if (slot?.type === 'reattempt') {
+      const c = checkDate(slot.date, slot.slot, this.ports.today, this.ports.hour);
+      if (!c.ok) {
+        this.preface.push(this.t(c.problem === 'slot_gone' ? 'slot_gone' : 'day_past', { date: fmtDate(this.days().at(-1)!, s.lang) }));
+        this.note('date_adjusted', { asked: slot.date, offered: c.suggest, why: c.problem });
+        s.draft.date = c.suggest;
+        return this.propose(ops.map((o) => (o.type === 'reattempt' ? { ...o, date: c.suggest } : o)));
+      }
+    }
     this.note('customer_confirmed', { ops: ops.map((o) => o.type) });
     const results = await this.ports.execute(ops);
     s.pending = null; s.asked = null;

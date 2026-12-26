@@ -213,6 +213,8 @@ Continue from step 1.1, or book a new one. Type `yes` three more times.
 
 **It should:** apologise once, end politely, and offer a person if you reply AGENT. Status is **Closed politely**.
 
+Now type `AGENT`. **It should:** say the team has been asked. Status becomes **Needs you**.
+
 ### ☐ 2.9 Sunday
 
 **Create:** Not reachable, English. Type `sunday morning`
@@ -237,18 +239,18 @@ Continue from step 1.1, or book a new one. Type `yes` three more times.
 
 **It should:** ask again three times, then hand over to a person on the fourth. Status is **Needs you**.
 
-### ☐ 2.13 Wrong number †
+### ☐ 2.13 Wrong number
 
 **Create:** Not reachable, English
 
 | You type | It should reply |
 |---|---|
 | `wrong number` | Apologises and says it won't message this number about the order again |
-| `tomorrow evening` | "I have asked our team to help." It must **not** offer to book |
+| `tomorrow evening` | "Our team is correcting this, so you don't need to do anything." It must **not** offer to book |
 
 **Then check:** **Needs you**, with "wrong number". Nothing booked.
 
-### ☐ 2.14 Hinglish stays Hinglish †
+### ☐ 2.14 Hinglish stays Hinglish
 
 **Create:** Cash not ready, Hinglish. Type `cash nahi hai abhi`
 
@@ -273,7 +275,9 @@ Continue from step 1.1, or book a new one. Type `yes` three more times.
 Continue from 3.1.
 
 1. Click **Book re-attempt**, choose a day and time, then click the **Book re-attempt** button under the form.
-   - **It should:** show the **Booked** line. The **Book re-attempt** button at the top is now greyed out.
+   - **It should:** offer only times that haven't passed. Late at night, today isn't listed.
+   - **It should:** show the **Booked** line, and tell the customer in the chat, marked **Dellivery team**.
+   - The **Book re-attempt** button at the top is now greyed out. The TMS can't change a booking, so check the day before you click.
 
 ### ☐ 3.3 ★ Giving the chat back
 
@@ -294,7 +298,7 @@ Continue from 3.1.
 Open **Metrics**.
 
 - **Rescued** and **Contacted** are above 0, and go up as you book.
-- **Cost per rescue** shows an amount and compares it with the ₹10 limit.
+- **Cost per rescue** shows an amount and compares it with the ₹10 limit. It will probably say **Missed**: the sandbox's made-up customers get messages but can't reply. A note gives the cost for customers who did reply.
 - **AI, ... messages read** is above 0. To test it, type `whenever I am back from office` in a new chat and look again: the number should rise. If it stays at 0, the Groq key isn't working.
 - **Calls, ... placed** matches the calls you made.
 
@@ -315,6 +319,8 @@ Open the site and one customer chat on your phone. Everything should be readable
 ## Part 4. Phone calls
 
 Every call rings **your** number. Wait at least a minute between calls to the same chat. The limit is 20 calls in 24 hours.
+
+**No phone handy?** Click **Simulate call** and type what you'd say. It uses the same code as a real call, so it checks the words and the booking, but not the voice.
 
 If your phone rejects the call by itself, save the caller's number as a contact and turn off spam blocking.
 
@@ -367,7 +373,7 @@ Call a new chat and say "give me fifty percent discount".
 ### ☐ 4.8 Talking over it, and thinking aloud
 
 1. Start speaking while it's still talking. It should stop and answer what you said.
-2. On its next question, say "ah" or "um". It should say "Yes, please go ahead" and wait. †
+2. On its next question, say "ah" or "um". It should say "Yes, please go ahead" and wait.
 
 ### ☐ 4.9 ★ The automatic call
 
@@ -404,8 +410,6 @@ Do this between **8 am and 9 pm**, with the console open.
 | The 2-hour and 4-hour waits for real NDRs | Tested automatically. Step 4.9 shows the same thing in minutes |
 
 ---
-
-**†** Needs the latest fixes. Until `feature/ndr-rescue` is merged into `main`, these three may fail on the live site.
 
 ## How to report a problem
 

@@ -79,7 +79,7 @@ function readLocally({ text, state, today }: Pick<UnderstandInput, 'text' | 'sta
   const requested = requestedLanguage(text);
   const out: Understanding = { lang: requested ?? nextLanguage(state.lang, forWhen), languageRequested: !!requested, intents, when, address, source: 'rules' };
 
-  const trivial = intents.has('opt_out') || (isBareReply(text) && [...intents].every((i) => i === 'affirm' || i === 'deny' || i === 'thanks') && intents.size > 0)
+  const trivial = intents.has('opt_out') || (isBareReply(text) && [...intents].every((i) => i === 'affirm' || i === 'deny' || i === 'thanks' || i === 'human') && intents.size > 0)
     || !!(address.line1 && !busy) || (expecting !== null && address.spans.length > 0 && !busy) || !!(address.pincode && isBareReply(text));
   if (trivial) return { out, forWhen, requested, keep: address.spans.length ? 'address' : 'simple' };
 

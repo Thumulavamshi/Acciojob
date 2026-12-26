@@ -106,6 +106,11 @@ export async function buildApp({ cfg, db, llm, clock = systemClock, tmsOverrides
     const r = await convs.receive(c.id, b.text.trim(), { clientId: b.client_id });
     return { ok: true, status: r.status };
   });
+  http.post<{ Params: { token: string } }>('/api/chat/:token/call', async (req) => voice.simulateStart((await byToken(req.params.token)).id));
+  http.post<{ Params: { token: string } }>('/api/chat/:token/call/say', async (req) => {
+    const b = TextBody.extend({ call: z.string().regex(/^[a-z0-9]{1,16}$/), n: z.number().int().min(1).max(500) }).parse(req.body);
+    return voice.simulateTurn((await byToken(req.params.token)).id, b.call, b.text, b.n);
+  });
   http.get<{ Params: { token: string } }>('/api/chat/:token/stream', async (req, reply) => {
     const c = await byToken(req.params.token);
     sse(req, reply, (send) => bus.on((ev) => { if (ev.conversationId === c.id) send(ev.kind); }));
