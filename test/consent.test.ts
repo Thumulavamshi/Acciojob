@@ -42,6 +42,11 @@ describe('the model may add, not overrule', () => {
     expect((await chat(['Main ghar pe nahi tha, parso subah theek hai'], { ai, lang: 'hinglish' })).last).not.toMatch(/koi nahi pahuncha/);
     expect((await chat(['Maine ye order nahi kiya tha, shayad mere bhai ne kiya hoga. Main puch ke batata hoon'], { ai: { ...ai, intents: ['not_ordered', 'family_ordered'] }, lang: 'hinglish' })).last).toMatch(/aaram se/);
   });
+  it('cannot send a day into the past, whatever else is in the sentence', async () => {
+    const ai: Answer = { language: 'hinglish', intents: ['wants_it', 'reschedule'], delivery_date: '2026-12-26', slot: 'morning' };
+    for (const t of ['Main ghar pe nahi tha, parso subah theek hai', 'nahi yaar, meri chhutti nahi thi, parso subah bhej do']) { const r = await chat([t], { ai, lang: 'hinglish' }); expect(r.state.pending).toMatchObject([{ date: '2026-12-30', slot: 'morning' }]); expect(r.last).not.toMatch(/nikal chuka/); }
+    expect((await chat(['parso ya uske baad jab bhi, abhi nahi'], { ai, lang: 'hinglish' })).last).not.toMatch(/nikal chuka/);
+  });
   it('is not asked when the rules have read it all, and is when they have not', async () => {
     const ai: Answer = { language: 'en', intents: ['off_topic'], delivery_date: null, slot: null };
     for (const t of ['tomorrow evening please', 'Pagal ho kya, baar baar message kyun', 'cancel it', 'Send me a UPI link']) expect((await chat([t], { ai })).asked, t).toBe(0);

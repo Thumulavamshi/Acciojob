@@ -126,8 +126,10 @@ export async function understand({ text, state, today, pii, llm }: UnderstandInp
   const found = DECISIVE.filter((i) => intents.has(i)), offers = [...merged].filter((i) => DECISIVE.includes(i) && i !== 'off_topic');
   if (found.length && !offers.length) { merged.delete('off_topic'); for (const i of found) merged.add(i); }
   const w: WhenParse = { ...when };
-  const plainDate = when.date && !when.away && !TRICKY.test(text);
-  if (!plainDate && v.delivery_date && /^\d{4}-\d{2}-\d{2}$/.test(v.delivery_date) && !when.invalidDate) { w.date = v.delivery_date; delete w.alternatives; }
+  // Judged on the clause that names the day: "I was not home, day after tomorrow is fine" is plain about the day.
+  const clause = when.date && text.split(/[,.;!?।\n]+/).find((x) => parseWhen(x, today).date === when.date);
+  const plainDate = !!clause && !when.away && !TRICKY.test(clause);
+  if (!plainDate && v.delivery_date && v.delivery_date >= today && /^\d{4}-\d{2}-\d{2}$/.test(v.delivery_date) && !when.invalidDate) { w.date = v.delivery_date; delete w.alternatives; }
   if (v.slot) w.part = v.slot;
   if (w.date || w.part || w.alternatives || w.anytime) merged.add('reschedule');
   const script = detectLanguage(forWhen);
