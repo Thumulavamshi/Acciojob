@@ -56,7 +56,7 @@ There is still a gap of a few hundred milliseconds between that read and the wri
 - `test/privacy.test.ts` captures every prompt from the sample conversations and hard cases, and fails if any of this data appears.
 - Test-hook API keys are encrypted at rest (AES-256-GCM).
 - The console shows only the last four digits of a phone number.
-- With calls on, Bolna and its speech provider (Sarvam) receive the phone number called, the first name and order in the opening line, and everything said. **Get Legal's approval before calling real customers.** We never ask for or read out an address on a call; the caller is sent back to chat.
+- With calls on, Bolna and its speech provider (Sarvam) receive the phone number called, the first name and order in the opening line, and everything said. Bolna also keeps a transcript, a recording and its own summary of each call. **Get Legal's approval before calling real customers.** We never ask for or read out an address on a call; the caller is sent back to chat.
 - Calls ring a test number unless `VOICE_CALL_CUSTOMERS` is on, because sandbox phone numbers may belong to real people.
 
 ## Calls
@@ -67,7 +67,7 @@ Bolna normally runs a conversation with a language model. Here, its "custom LLM"
 - **Repeated turns:** Bolna re-sends a turn when the caller talks over it. The same turn with the same words gets the same answer and does nothing twice.
 - **Slow TMS:** after 1.5 seconds the caller hears "One moment, please".
 - **Speech-to-text:** English words in Hindi or Tamil script ("टुमॉरो इवनिंग") are mapped to forms the rules know (`src/nlu/spoken.ts`).
-- **Hanging up:** Bolna can ask another AI model whether the call is over, but that would share the transcript with one more company. We use a silence timer instead.
+- **Hanging up:** Bolna can ask an AI model whether the call is over. In its public code that model is OpenAI's, which would share the transcript with one more company, so we use a silence timer instead.
 
 ## Known limits
 

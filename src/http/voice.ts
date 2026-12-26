@@ -10,7 +10,7 @@ import { istDate, istHour, type Clock } from '../lib/clock.js';
 import { safeEqual, type Secrets } from '../lib/crypto.js';
 import { stableHash } from '../lib/ids.js';
 import { logger } from '../lib/logger.js';
-import { Bolna, BolnaError, type Spoken } from '../voice/bolna.js';
+import { Bolna, BolnaError, modelName, type Spoken } from '../voice/bolna.js';
 import { LINES, needsAddress, safeToSay, speakable, spokenLang } from '../voice/speech.js';
 
 /**
@@ -92,7 +92,7 @@ export class Voice {
     const Body = z.object({ model: z.string().max(200).default(''), stream: z.boolean().default(false), messages: z.array(z.object({ role: z.string(), content: z.unknown() })).max(400) });
     const authed = (h: string | undefined) => safeEqual(h ?? '', `Bearer ${this.llmKey}`);
 
-    http.get('/voice/llm/models', async (req, reply) => (authed(req.headers.authorization) ? { object: 'list', data: [{ id: 'ndr-rescue', object: 'model' }] } : reply.code(401).send({ error: { message: 'Unauthorized' } })));
+    http.get('/voice/llm/models', async (req, reply) => (authed(req.headers.authorization) ? { object: 'list', data: [{ id: modelName(cfg, this.llmKey), object: 'model', created: 0, owned_by: 'ndr-rescue' }] } : reply.code(401).send({ error: { message: 'Unauthorized' } })));
     http.post('/voice/llm/chat/completions', { bodyLimit: 512 * 1024 }, async (req, reply) => {
       if (!authed(req.headers.authorization)) return reply.code(401).send({ error: { message: 'Unauthorized' } });
       const b = Body.parse(req.body), out = completion(reply, b.stream, b.model);
@@ -111,12 +111,12 @@ export class Voice {
 
     // Bolna doesn't sign webhooks, so the address itself is the secret, and all it can do is add a line to a known call.
     http.post(this.statusPath, { bodyLimit: 2 * 1024 * 1024 }, async (req) => {
-      const b = z.object({ id: z.string().max(100).optional(), execution_id: z.string().max(100).optional(), status: z.string().max(40), conversation_duration: z.coerce.number().catch(0) }).parse(req.body);
+      const b = z.object({ id: z.string().max(100).optional(), execution_id: z.string().max(100).optional(), status: z.string().max(40), termination_reason: z.string().max(60).nullish(), conversation_duration: z.coerce.number().catch(0) }).parse(req.body);
       const id = b.id ?? b.execution_id;
       if (!id || !/^(completed|no-answer|busy|failed|canceled|stopped|error|balance-low)$/.test(b.status)) return { ok: true };
       const placed = (await db.query<{ tenant_id: string; awb: string; conversation_id: string }>(`SELECT tenant_id, awb, conversation_id FROM timeline WHERE type='voice_call_placed' AND detail->>'execution'=$1`, [id]))[0];
       const known = await db.query(`SELECT 1 FROM timeline WHERE type='voice_call_ended' AND detail->>'execution'=$1`, [id]);
-      if (placed && !known.length) await addTimeline(db, { tenantId: placed.tenant_id, awb: placed.awb, conversationId: placed.conversation_id, type: 'voice_call_ended', actor: 'system', detail: { result: b.status, seconds: Math.round(b.conversation_duration), execution: id } });
+      if (placed && !known.length) await addTimeline(db, { tenantId: placed.tenant_id, awb: placed.awb, conversationId: placed.conversation_id, type: 'voice_call_ended', actor: 'system', detail: { result: b.termination_reason ?? b.status /* a declined call can still say "completed" */, seconds: Math.round(b.conversation_duration), execution: id } });
       return { ok: true };
     });
   }

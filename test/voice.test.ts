@@ -22,8 +22,15 @@ beforeEach(async () => {
   // Stands in for api.bolna.ai, with the response shapes in its API reference.
   bolna = createServer(async (q, r) => {
     let raw = ''; for await (const c of q) raw += c;
-    const url = q.url!, no = refuse[url]; delete refuse[url]; sent.push({ url, auth: q.headers.authorization, body: JSON.parse(raw) });
-    const ok = { '/user/model/custom': { message: 'model added successfully', status: 'added' }, '/v2/agent': { agent_id: `agent-${sent.length}`, status: 'created' }, '/call': { message: 'done', status: 'queued', execution_id: `exec-${sent.length}` } }[url];
+    const url = q.url!, b = JSON.parse(raw);
+    if (url === '/user/model/custom') {
+      // As documented: refused if the endpoint rejects the key, lists models without this one, or the name is taken.
+      const list = await app.http.inject({ url: `${new URL(b.custom_model_url).pathname}/models`, headers: { authorization: `Bearer ${b.custom_model_key}` } });
+      if (list.statusCode !== 200 || !list.json().data.some((m: { id: string }) => m.id === b.custom_model_name)) refuse[url] = { status: 400, body: { error: 400, message: 'The endpoint does not serve this model' } };
+      else if (sent.some((s) => s.url === url && s.body.custom_model_name === b.custom_model_name)) refuse[url] = { status: 409, body: { error: 409, message: 'A custom model with this name already exists in this scope' } };
+    }
+    const no = refuse[url]; delete refuse[url]; sent.push({ url, auth: q.headers.authorization, body: b });
+    const ok = { '/user/model/custom': { message: 'model added successfully', status: 'added' }, '/v2/agent': { agent_id: `agent-${sent.length}`, state: 'created' }, '/call': { message: 'done', status: 'queued', execution_id: `exec-${sent.length}` } }[url];
     r.writeHead(no?.status ?? 200, { 'content-type': 'application/json' }); r.end(JSON.stringify(no?.body ?? ok));
   });
   await new Promise<void>((r) => bolna.listen(0, '127.0.0.1', r));
@@ -60,8 +67,8 @@ describe('placing a call', () => {
     const { opening } = onCall(); expect(opening).toMatch(voice === 'hi' ? /ऑटोमेटेड कॉल/ : voice === 'ta' ? /தானியங்கி அழைப்பு/ : /automated call/); expect(opening).not.toMatch(/STOP|₹|https?:/);
   });
   it('explains a refusal without the number, and recreates an agent deleted on Bolna', async () => {
-    const { id } = await open(); refuse['/call'] = { status: 403, body: { message: 'Trial accounts can only call verified numbers, +919000000001 is not verified' } };
-    const r = await ring(id); expect(r.status).toBe(409); expect(r.body.error.message).toBe('Bolna refused (403): Trial accounts can only call verified numbers, [number] is not verified');
+    const { id } = await open(); refuse['/call'] = { status: 400, body: { error: 400, message: 'Trial accounts can only make calls to verified phone numbers. +919000000001 is not verified' } };
+    const r = await ring(id); expect(r.status).toBe(409); expect(r.body.error.message).toBe('Bolna refused (400): Trial accounts can only make calls to verified phone numbers. [number] is not verified');
     refuse['/call'] = { status: 404, body: { message: 'agent not found' } }; expect((await ring(id)).status).toBe(200); expect(sent.filter((s) => s.url === '/v2/agent')).toHaveLength(2);
   });
   it('won’t call someone who opted out, a chat a person has, twice in a minute, or past the daily limit', async () => {
@@ -110,9 +117,9 @@ describe('who may use the reply address', () => {
   });
   it('records how a call ended, once, only at the secret address', async () => {
     const { id } = await open(); await ring(id); const path = new URL(last('/v2/agent').body.agent_config.webhook_url).pathname, execution = (await db.query<any>(`SELECT detail FROM timeline WHERE type='voice_call_placed'`))[0]!.detail.execution;
-    for (const status of ['ringing', 'in-progress', 'completed', 'completed']) await app.http.inject({ method: 'POST', url: path, payload: { id: execution, status, conversation_duration: 41.2, transcript: 'x' } });
+    for (const status of ['ringing', 'in-progress', 'completed', 'completed']) await app.http.inject({ method: 'POST', url: path, payload: { id: execution, status, conversation_duration: 41.2, termination_reason: 'inactivity_timeout', transcript: 'x' } });
     await app.http.inject({ method: 'POST', url: path, payload: { id: 'someone-else', status: 'completed' } });
-    const ends = await db.query<any>(`SELECT conversation_id, detail FROM timeline WHERE type='voice_call_ended'`); expect(ends).toEqual([{ conversation_id: id, detail: { result: 'completed', seconds: 41, execution } }]);
+    const ends = await db.query<any>(`SELECT conversation_id, detail FROM timeline WHERE type='voice_call_ended'`); expect(ends).toEqual([{ conversation_id: id, detail: { result: 'inactivity_timeout', seconds: 41, execution } }]);
     expect((await app.http.inject({ method: 'POST', url: '/voice/status/guess', payload: { id: execution, status: 'failed' } })).statusCode).toBe(404);
   });
 });

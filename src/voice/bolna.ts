@@ -19,11 +19,11 @@ const agentBody = (l: Spoken, model: string, base: string, statusUrl: string) =>
     agent_name: `NDR Rescue (${l})`, agent_type: 'other', agent_welcome_message: '{{opening}}', webhook_url: statusUrl,
     tasks: [{
       task_type: 'conversation',
-      toolchain: { execution: 'parallel', pipelines: [['transcriber', 'llm', 'synthesizer']] },
+      toolchain: { execution: 'sequential', pipelines: [['transcriber', 'llm', 'synthesizer']] },
       tools_config: {
         llm_agent: { agent_type: 'simple_llm_agent', agent_flow_type: 'streaming', llm_config: { provider: 'custom', family: 'custom', model, base_url: `${base}/voice/llm`, max_tokens: 400, temperature: 0 } },
         transcriber: { provider: 'sarvam', model: 'saaras:v4', language: l, stream: true },
-        synthesizer: { provider: 'sarvam', stream: true, buffer_size: 100, provider_config: { model: 'bulbul:v3', voice: 'priya', voice_id: 'priya', language: l } },
+        synthesizer: { provider: 'sarvam', stream: true, buffer_size: 100, provider_config: { model: 'bulbul:v3', voice: 'Priya', voice_id: 'priya', language: l } },
         input: { provider: 'plivo', format: 'wav' }, output: { provider: 'plivo', format: 'wav' },
       },
       task_config: { hangup_after_silence: 12, call_terminate: 240, hangup_after_LLMCall: false, check_if_user_online: false, use_fillers: false, backchanneling: false, ambient_noise: false, voicemail: false, number_of_words_for_interruption: 2 },
@@ -31,6 +31,9 @@ const agentBody = (l: Spoken, model: string, base: string, statusUrl: string) =>
   },
   agent_prompts: { task_1: { system_prompt: 'Replies come from the NDR Rescue server. call_token={{call_token}}' } },
 });
+
+/** The name our server is registered under. Bolna looks for it in our /models list, and refuses a name it already has. */
+export const modelName = (cfg: Config, llmKey: string) => `ndr-rescue-${stableHash([cfg.BOLNA_API_KEY, llmKey, cfg.PUBLIC_BASE_URL]).slice(0, 8)}`;
 
 export class Bolna {
   private mutex = new KeyedMutex();
@@ -63,10 +66,10 @@ export class Bolna {
 
   private agentFor(l: Spoken): Promise<string> {
     return this.mutex.run('setup', async () => {
-      const base = this.cfg.PUBLIC_BASE_URL!, account = stableHash([this.cfg.BOLNA_API_KEY, this.llmKey, base]), model = `ndr-rescue-${account.slice(0, 8)}`;
+      const base = this.cfg.PUBLIC_BASE_URL!, account = stableHash([this.cfg.BOLNA_API_KEY, this.llmKey, base]), model = modelName(this.cfg, this.llmKey);
       await this.once('model', account, async () => {
         await this.post('/user/model/custom', { custom_model_name: model, custom_model_url: `${base}/voice/llm`, custom_model_key: this.llmKey, custom_model_family: 'custom' })
-          .catch((e: BolnaError) => { if (!/exist|duplicate|unique|already/i.test(e.message)) throw e; });
+          .catch((e: BolnaError) => { if (e.status !== 409) throw e; /* registered by an earlier run */ });
         return model;
       });
       const body = agentBody(l, model, base, this.statusUrl);
