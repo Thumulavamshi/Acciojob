@@ -54,16 +54,20 @@ const Env = z.object({
   /** Assumed channel price per outbound message, used only for the cost metric. */
   CHANNEL_COST_INR: z.coerce.number().default(0.15),
 
-  PLIVO_AUTH_ID: z.string().optional(),
-  PLIVO_AUTH_TOKEN: z.string().optional(),
-  /** The number you rent from Plivo, with country code. */
-  PLIVO_FROM: z.string().optional(),
-  PLIVO_BASE_URL: z.string().url().default('https://api.plivo.com'),
+  /** From platform.bolna.ai. Turns on calls together with VOICE_TEST_NUMBER. */
+  BOLNA_API_KEY: z.string().optional(),
+  /** Your own number on Bolna. Unset: Bolna's shared number, which only reaches phones verified there. */
+  BOLNA_FROM: z.string().optional(),
+  BOLNA_BASE_URL: z.string().url().default('https://api.bolna.ai'),
   /** Every call goes here instead of to the customer. Sandbox phone numbers may belong to real people. */
   VOICE_TEST_NUMBER: z.string().optional(),
   VOICE_CALL_CUSTOMERS: bool(false),
+  /** A runaway loop must not drain the calling credit or ring someone all day. */
+  VOICE_MAX_PER_DAY: int(20),
+  /** With a test number set, an ignored "Test NDR" is reminded, then phoned, after this many minutes each. */
+  VOICE_TEST_WAIT_MIN: int(3),
   /** Assumed price per call, used only for the cost metric. */
-  VOICE_COST_INR: z.coerce.number().default(1),
+  VOICE_COST_INR: z.coerce.number().default(10),
 });
 export type Config = z.output<typeof Env>;
 

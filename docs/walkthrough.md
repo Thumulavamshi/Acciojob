@@ -1,8 +1,8 @@
 # Walkthrough notes
 
-## Video, about 4 minutes
+## Video, about 4½ minutes
 
-Open the site a minute early so the server is awake. Have the lab and the signed-in console in two tabs.
+Open the site a minute early so the server is awake. Have the lab and the signed-in console in two tabs. For the call, create a Hindi Test NDR about 4 minutes before you start recording and leave it alone; keep your phone near.
 
 | Time | Show | Say |
 |---|---|---|
@@ -11,6 +11,7 @@ Open the site a minute early so the server is awake. Have the lab and the signed
 | 0:45 | **tomorrow evening**, then **Lose the next response**, then **yes** | "The TMS saved it, but we never heard back. Same key, so it's booked once" |
 | 1:20 | **Run it** | "Same lost responses, 100 parcels. A plain retry books couriers twice. Ours never does" |
 | 1:45 | Switch to Hindi or Tamil, book again | "Same agent, their script" |
+| 2:00 | Your phone rings: a Test NDR you ignored 6 minutes ago. Answer on speaker, in Hindi | "He never replied, so it calls him. Bolna carries the voice; my own code picks every word, with the same rules as chat" |
 | 2:10 | Console: **Desk**, open a chat, **Take over**, type an offer of 10% off | "Last year a person offered 10% and the brand billed for it. So the desk is covered too" |
 | 2:40 | **What happened?** on a booked chat | "When a booking is wrong, this shows where, and who else it hit. Then it drafts the message to Ritu" |
 | 3:15 | **Metrics**, then **Check bookings in the TMS** | "Three numbers must stay at zero. If one moves, we stop. And this is the cost per rescue against the ₹10 limit" |

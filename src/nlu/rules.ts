@@ -1,3 +1,5 @@
+import { normaliseSpoken } from './spoken.js';
+
 /** Deterministic intent rules in five registers. Cheap, instant, private; the LLM refines them when enabled. */
 export const INTENTS = [
   'affirm', 'deny', 'opt_out', 'abuse', 'cancel', 'keep_order', 'not_ordered', 'family_ordered', 'wants_it', 'reschedule', 'prepaid', 'pay_cash', 'no_cash',
@@ -42,7 +44,7 @@ const PREPAID = [
   w(`pre-?paid|(?:pay|paid|payment|paying)\\s+(?:\\p{L}+\\s+)?(?:online|now|digitally|by card|by upi|through upi|via upi|using upi)|online (?:pay|payment|kar|karo|transfer)|pay(?:ment)?[ -]?link|(?:send|share)(?: me)?(?: a| the)? link|link (?:bhej|bhejo|send|anup|do|dijiye)\\p{L}*|upi|gpay|g ?pay|google pay|phone ?pe|paytm|bhim|net ?banking|(?:credit|debit) card|card se|online (?:se )?(?:de|kar) (?:dunga|dungi|doonga|sakta|sakti)|online la`),
   w('ऑनलाइन|यूपीआई|पेमेंट लिंक|लिंक भेज(?:ो|िए| दो| दीजिए)|गूगल पे|फोनपे|पेटीएम'), ta('ஆன்லைன|யுபிஐ|லிங்க|ஜிபே'),
 ];
-const PAY_CASH = [w(`(?:pay|paying|give|have|keep|arrange|ready with)\\s+(?:\\p{L}+\\s+){0,2}cash|cash (?:only|ready|hi (?:dunga|dungi|denge)|dunga|dungi|doonga|de dunga|de dungi|rakhunga|taiyar|tayar|ready hai|irukku|tharen|kudukiren)|by cash|in cash|(?:${NEG_HI}) online|online (?:${NEG_HI})|online (?:vendam|venam)|cod (?:only|hi|chahiye)`), w('कैश (?:दूँगा|दूंगा|दूँगी|दूंगी|तैयार|ही)|नकद (?:दूँगा|दूंगा|दूँगी|दूंगी|ही)'), ta('பணம்\\s*(?:தயார்|இருக்கு|தருகிறேன்|தரேன்)')];
+const PAY_CASH = [w(`(?:pay|paying|give|have|keep|arrange|ready with)\\s+(?:\\p{L}+\\s+){0,2}cash|cash (?:only|ready|hi (?:dunga|dungi|denge)|dunga|dungi|doonga|de dunga|de dungi|rakhunga|taiyar|tayar|ready hai|irukku|tharen|kudukiren)|by cash|in cash|(?:${NEG_HI}) online|online (?:${NEG_HI})|online (?:vendam|venam)|cod (?:only|hi|chahiye)`), w('कैश (?:(?:दे |में )?(?:दूँगा|दूंगा|दूँगी|दूंगी)|तैयार|ही)|नकद (?:दूँगा|दूंगा|दूँगी|दूंगी|ही)'), ta('பணம்\\s*(?:தயார்|இருக்கு|தருகிறேன்|தரேன்)')];
 const NO_CASH = [w(`(?:no|not? have|didn'?t have|don'?t have|did not have|do not have|without|out of|not enough|less) (?:\\p{L}+ )?(?:cash|money|change)|(?:cash|paise|paisa|paisay) (?:${NEG_HI})|(?:cash|kaasu|panam) (?:illa|illai)`), w('(?:नकद|कैश|पैसे|पैसा) (?:नहीं|नही)'), ta('(?:பணம்|காசு|கேஷ்)\\s*(?:இல்லை|இல்ல)')];
 const DISCOUNT = [w(`discounts?|\\d+ ?(?:%|percent|per cent) ?(?:off|discount|less|kam)|\\d+ ?% ?|coupon|cash ?back|(?:special |any |koi )offer|free (?:delivery|shipping|gift)|(?:reduce|lower|less|kam|cut)(?: the| kar| karo| kardo)* (?:price|rate|amount|daam|paise|charge)|(?:price|rate|amount|daam|paise) (?:kam|reduce|less|kuraing?a)|chhoot|chhut|sasta|thallupadi|compensat\\p{L}+|(?:waive|no) (?:delivery )?charges?`), w('छूट|डिस्काउंट|कैशबैक|दाम कम|पैसे कम|मुफ्त|मुफ़्त'), ta('தள்ளுபடி|டிஸ்கவுண்ட்|இலவச|விலை\\s*குறை')];
 const REFUND = [w('refund(?:ed|s)?|money back|(?:paisa|paise|paisay) (?:wapas|wapis|vapas|return)|(?:panam|kaasu|paisa) (?:thiruppi|thirumba)'), w('रिफंड|रिफ़ंड|(?:पैसे|पैसा) वापस'), ta('ரீஃபண்ட்|ரீபண்ட்|(?:பணத்தை|பணம்|காசை)\\s*திரு(?:ப்பி|ம்ப)')];
@@ -87,6 +89,10 @@ const OPT_OUT = [
   new RegExp(`${L}(?:${MSGY})${R}\\s*(?:\\p{L}+\\s+){0,2}?(?:band|bandh|stop|mat|nahi chahiye|bhejna band|na bhej\\p{L}*|बंद|मत|நிறுத்து\\p{M}*\\p{L}*|vendam|venam|anuppa ?dh?ee?nga|anuppadh?inga|வேண்டாம்|அனுப்ப\\s*வேண்டாம்|அனுப்பாதீ)`, 'iu'),
   new RegExp(`${L}(?:stop|स्टॉप)${R}\\s+(?:bhejna|bhejo|sending|band|messaging|भेजना)`, 'iu'),
   new RegExp(`${L}(?:bhejna|भेजना)\\s+(?:band|bandh|बंद)${R}`, 'iu'),
+  // "Stop calling me" is a STOP. "Don't call, leave it with the guard" is a note, so a bare "don't call" counts only as the whole message.
+  w(`(?:stop|quit|no more)\\s+(?:\\p{L}+\\s+){0,2}?(?:call(?:s|ing)?|phoning|ringing)(?! the)|(?:don'?t|dont|do not|never)\\s+(?:ever\\s+)?(?:call|phone|ring)(?:\\s+(?:me|us|here|this number))?\\s+(?:again|any ?more|ever)`),
+  w(`(?:call|phone|fone|कॉल|फ़ोन|फोन)\\s+(?:karna|करना)\\s+(?:band|bandh|बंद)|(?:dobara|phir se|aage se|दोबारा|फिर से|आगे से)\\s+(?:mujhe |मुझे )?(?:call|phone|कॉल|फ़ोन|फोन)\\s+(?:mat|na|मत|ना)`),
+  new RegExp(`^\\s*(?:(?:please|pls|plz|kindly|mujhe|humko|enakku|मुझे|हमें|कृपया|प्लीज़|प्लीज|எனக்கு|தயவுசெய்து)[\\s,]+)*(?:(?:don'?t|dont|do not|never) (?:call|phone|ring)(?: me| us)?|(?:call|phone|fone|कॉल|फ़ोन|फोन) (?:mat|na|मत|ना)(?: (?:karo|karna|kar|kijiye|karein|kariye|करो|करना|कीजिए|करें|करिए))?|(?:call|phone|கால்|போன்|ஃபோன்)\\s*(?:pann?a(?:dh?|th?)(?:ee?|i)nga|panna (?:vendam|vendaam|venam)|பண்ணாதீ\\p{L}*\\p{M}*\\p{L}*|செய்யாதீ[\\p{L}\\p{M}]*|பண்ண\\s*வேண்டாம்|செய்ய\\s*வேண்டாம்))(?: (?:please|pls|plz|प्लीज़|प्लीज))?[\\s.!।]*$`, 'iu'),
 ];
 /** "near the bus stop" is a landmark, not a legal opt-out. */
 const PLACE_STOP = w('(?:bus|auto|metro|tram|train|truck|pit|one|non|last|next|first) ?-?stop|stop (?:ke|k|के) (?:paas|pas|samne|पास)|stop pakkathula');
@@ -100,7 +106,7 @@ export function splitDispute(raw: string): { disputed: boolean; rest: string } {
 }
 
 export function detectIntents(raw: string): Set<Intent> {
-  const full = raw.normalize('NFC').replace(/[’‘]/g, "'").replace(/\s+/g, ' ').trim();
+  const full = normaliseSpoken(raw).replace(/[’‘]/g, "'").replace(/\s+/g, ' ').trim();
   const out = new Set<Intent>();
   // "koi nahi aaya" holds a "nahi" and "call nahi aaya" a "call": take the complaint out before reading the rest.
   const { disputed, rest } = splitDispute(full), t = disputed ? rest : full;

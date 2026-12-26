@@ -20,7 +20,7 @@ import { logger } from './lib/logger.js';
 import type { LlmClient } from './llm/client.js';
 import { TmsError } from './tms/client.js';
 import { Lab, labRoutes } from './lab/lab.js';
-import { autoCallReady, placeCall, voiceReady, voiceRoutes } from './http/voice.js';
+import { autoCalls, Voice, voiceReady } from './http/voice.js';
 
 export interface AppDeps { cfg: Config; db: Db; llm?: LlmClient | undefined; clock?: Clock; tmsOverrides?: ConstructorParameters<typeof Tenants>[3] }
 export interface App { http: FastifyInstance; worker: Worker; convs: Conversations; tenants: Tenants; pilotTenant: string | undefined; webhookPath: string }
@@ -34,7 +34,8 @@ export async function buildApp({ cfg, db, llm, clock = systemClock, tmsOverrides
   const tenants = new Tenants(db, cfg, secrets, tmsOverrides);
   const pilotTenant = cfg.TMS_API_KEY ? await tenants.ensure(cfg.TMS_API_KEY, 'pilot') : undefined;
   const convs = new Conversations(db, cfg, tenants, bus, llm, clock);
-  if (autoCallReady(cfg)) convs.callSilent = (conv) => placeCall({ cfg, convs, db }, conv, 'agent');
+  const voice = new Voice({ cfg, convs, db, secrets, clock });
+  if (voiceReady(cfg)) convs.callSilent = { allowed: (source) => autoCalls(cfg, source), place: (conv) => voice.place(conv, 'agent') };
   const worker = new Worker(db, cfg, tenants, convs, pilotTenant, clock);
   const views = new ConsoleQueries(db, cfg, pilotTenant);
   const webhookPath = `/webhooks/tms/${secrets.sign('tms-webhook').slice(0, 32)}`;
@@ -196,9 +197,9 @@ export async function buildApp({ cfg, db, llm, clock = systemClock, tmsOverrides
       return c;
     });
     ops.get('/stream', async (req, reply) => sse(req, reply, (send) => bus.on((ev) => send(ev.kind, ev.conversationId))));
-    voiceRoutes.ops(ops, { cfg, convs, mine, db });
+    ops.post<Id>('/conversations/:id/call', async (req) => { await voice.place(await mine(req.params.id), 'ops'); return { ok: true }; });
   }, { prefix: '/api/ops' });
-  voiceRoutes.public(http, { cfg, convs, db });
+  voice.routes(http);
 
   if (cfg.LAB_ENABLED) {
     const lab = new Lab(cfg, clock);

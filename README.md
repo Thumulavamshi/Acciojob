@@ -22,7 +22,7 @@ Speaks English, Hindi, Hinglish and Tamil, in either script.
 | M6 Safety: masking, no promises, STOP | [`src/safety/`](src/safety), [`src/agent/messages.ts`](src/agent/messages.ts) | [`test/privacy.test.ts`](test/privacy.test.ts), [`test/insight.test.ts`](test/insight.test.ts) |
 | G1 Eval and cost per rescue | [`eval/`](eval) | [`docs/eval-report.md`](docs/eval-report.md) |
 | G2 Per-brand settings | [`src/core/brands.ts`](src/core/brands.ts) | [`test/app.test.ts`](test/app.test.ts) |
-| Bonus: calls, pincode check, Hindi and Tamil script | [`src/http/voice.ts`](src/http/voice.ts), [`src/geo/pincode.ts`](src/geo/pincode.ts) | [`test/app.test.ts`](test/app.test.ts) |
+| Bonus: calls in three languages, pincode check, Hindi and Tamil script | [`src/http/voice.ts`](src/http/voice.ts), [`src/voice`](src/voice), [`src/geo/pincode.ts`](src/geo/pincode.ts) | [`test/voice.test.ts`](test/voice.test.ts), [`test/app.test.ts`](test/app.test.ts) |
 
 ## Beyond the brief
 

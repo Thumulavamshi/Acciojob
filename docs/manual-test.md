@@ -58,8 +58,21 @@ Create a new Test NDR for each row.
 | 29 | On a booked chat, click **What happened?** | Every step ticked, and a draft you can copy | |
 | 30 | **Metrics** → **Check bookings in the TMS** | Three zeros, and the TMS agrees | |
 
-## 5. Not worth testing by hand
+## 5. Calls
 
-- **Reminder and "no reply"** happen after 2 hours and 4 more hours. Automated tests cover them. To see them live, set `REMINDER_AFTER_MIN=2` and `ESCALATE_AFTER_MIN=2` in Render, and remove them afterwards.
+Set up Bolna first: [runbook](runbook.md#turn-on-calls-optional). Every call rings your own phone.
+
+| # | Do this | Expected | Result |
+|--:|---|---|---|
+| C1 | Test NDR, English, Not reachable → **Call test number** | Your phone rings. It says it is an automated call and asks for a day | |
+| C2 | Say "tomorrow evening", then "yes" | It repeats the day back first, then books. The chat, the timeline and the TMS agree | |
+| C3 | Same in Hindi: "कल शाम", "हाँ" | Hindi voice, booked once | |
+| C4 | Same in Tamil: "நாளை மாலை", "ஆமா" | Tamil voice, booked once | |
+| C5 | On a new call, say "stop calling me" | It says goodbye. **Call test number** disappears from that chat | |
+| C6 | New Test NDR, then do nothing, between 8 am and 9 pm IST | A reminder after about 3 minutes, a call about 3 minutes later | |
+
+## 6. Not worth testing by hand
+
+- **Reminder and "no reply"** happen after 2 hours and 4 more hours, unless calls are on and it is a Test NDR (C6). Automated tests cover them. To see them live, set `REMINDER_AFTER_MIN=2` and `ESCALATE_AFTER_MIN=2` in Render, and remove them afterwards.
 - **Lost TMS responses.** CI plays the full set against a TMS that loses a third of them.
 - **The test hooks.** On GitHub: Actions → **Test the live site** → **Run workflow**. The report appears on the run's page.

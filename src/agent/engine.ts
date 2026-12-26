@@ -19,6 +19,8 @@ export interface AgentPorts {
   /** Runs in order and stops at the first op the TMS rejects. */
   execute(ops: WriteOp[]): Promise<WriteResult[]>;
   llm?: LlmClient | undefined;
+  /** On a call the reply is read aloud, so Hindi and Tamil must be in their own script. */
+  nativeScript?: boolean | undefined;
 }
 export interface TurnEvent { type: string; detail?: Record<string, unknown> }
 export interface TurnResult { state: ConvState; replies: string[]; events: TurnEvent[]; usage?: LlmUsage | undefined }
@@ -58,12 +60,15 @@ export function onWriteSettled(c: CaseContext, state: ConvState, op: WriteOp, ok
   return { state: t.s, text: done };
 }
 
+const NATIVE: Record<Lang, Lang> = { en: 'en', hi: 'hi', hinglish: 'hi', ta: 'ta', tanglish: 'ta' };
+
 export async function handleMessage(state: ConvState, c: CaseContext, text: string, ports: AgentPorts): Promise<TurnResult> {
   const s = structuredClone(state);
   if (s.phase === 'opted_out') return { state: s, replies: [], events: [{ type: 'message_after_opt_out' }] };
   const u = await understand({ text, state: s, today: ports.today, pii: { name: c.customerName, address: c.address.line1 }, llm: ports.llm });
   const turn = new Turn(s, c, ports);
-  if (c.brandConfig.languages.includes(u.lang)) s.lang = u.lang;
+  const lang = ports.nativeScript ? NATIVE[u.lang] : u.lang;
+  if (c.brandConfig.languages.includes(u.lang) || c.brandConfig.languages.includes(lang)) s.lang = lang;
   await turn.run(u);
   return { state: turn.s, replies: turn.out.filter(Boolean), usage: u.usage, events: [{ type: 'understood', detail: { intents: [...u.intents], date: u.when.date, slot: u.when.part, lang: s.lang, source: u.source } }, ...turn.events] };
 }

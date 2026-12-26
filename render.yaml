@@ -18,7 +18,5 @@ services:
       - { key: OPS_PASSWORD, sync: false }
       - { key: GROQ_API_KEY, sync: false }
       - { key: GEMINI_API_KEY, sync: false }
-      - { key: PLIVO_AUTH_ID, sync: false }
-      - { key: PLIVO_AUTH_TOKEN, sync: false }
-      - { key: PLIVO_FROM, sync: false }
+      - { key: BOLNA_API_KEY, sync: false }
       - { key: VOICE_TEST_NUMBER, sync: false }
