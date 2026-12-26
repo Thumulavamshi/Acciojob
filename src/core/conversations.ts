@@ -207,7 +207,7 @@ export class Conversations {
     if (hit && Date.now() - hit.at < 6 * 3600_000) return hit.r;
     const dir = checkPincode(pin);
     const district = dir.info?.districts[0]?.toLowerCase().replace(/(?<![a-z])[a-z]/g, (x) => x.toUpperCase());
-    const city = district && plainCity(district);
+    const city = district && plainCity(district, pin);
     try {
       const v = await (await this.tenants.client(tenantId)).pincode(pin, { deadline: Date.now() + Math.min(budgetMs, 25_000) });
       const r: PincodeResult = !v.valid ? { status: 'invalid' } : !v.serviceable ? { status: 'unserviceable' } : { status: 'ok', city: v.city ?? city };

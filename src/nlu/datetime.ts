@@ -49,7 +49,7 @@ const MONTHS: RegExp[] = [
 const PARTS: [PartOfDay, RegExp][] = [
   ['morning', w('morning|mrng|mornin|subah|subha|savere|sawere|सुबह|सवेरे|kaalai|kaalaila|kaalaiyil|kalaila|kaalaiku|before noon|forenoon')],
   ['morning', w('காலை|காலையில்', true)],
-  ['afternoon', w('afternoon|aftrnoon|noon|lunch ?time|dopahar|dopehar|dupahar|दोपहर|madhiyam|mathiyam|madhyanam|madiyam')],
+  ['afternoon', w('after lunch|post lunch|lunch ke baad|afternoon|aftrnoon|noon|lunch ?time|dopahar|dopehar|dupahar|दोपहर|madhiyam|mathiyam|madhyanam|madiyam')],
   ['afternoon', w('மதியம்|மதிய|பிற்பகல்', true)],
   ['evening', w('evening|evng|eve|evenin|shaam|sham|shyam|शाम|maalai|maalaila|malaila|maalaiyil|saayangalam|sayangalam|sayandram|saayandhram|night|tonight|raat|रात|office ke baad|after office|after work')],
   ['evening', w('மாலை|சாயங்காலம்|சாயந்திரம்|இரவு', true)],
@@ -120,14 +120,18 @@ export function partOfHours(h: NonNullable<WhenParse['hours']>): PartOfDay {
 
 const DAY = "(?:sun|mon|tues?|wed(?:nes|s)?|thur?s?|fri|sat(?:ur)?)(?:day)?|som(?:var|war)|mangal(?:var|war)|budh(?:var|war)|guru(?:var|war)|shukra?(?:var|war)|shani(?:var|war)|ravi(?:var|war)|itwar|tomorrow|kal|\\d{1,2}(?:st|nd|rd|th)|सोमवार|मंगलवार|बुधवार|गुरुवार|शुक्रवार|शनिवार|रविवार|कल|திங்கள்|திங்கட்கிழமை|செவ்வாய்|செவ்வாய்க்கிழமை|புதன்|புதன்கிழமை|வியாழன்|வெள்ளி|சனி|நாளை";
 const PART_NEXT = '(?!\\s+(?:morning|afternoon|evening|night|subah|dopahar|shaam|sham|सुबह|दोपहर|शाम))';
-const AWAY = /(?<![\p{L}\p{M}])(?:out of (?:town|station|city)|travell?ing|away|on (?:leave|vacation|holiday)|not (?:at |in )?(?:home|town|here)|back (?:on|by)|(?:come|coming|return|returning|be) back|gaon|gaav|bahar|baahar|wapas aa\p{L}*|shaadi me(?:in)?|गाँव|गांव|बाहर|वापस आ[\p{L}\p{M}]*)(?![\p{L}\p{M}])|வெளியூர|ஊர்ல இல்ல|ஊரில் இல்லை/iu;
+const AWAY = /(?<![\p{L}\p{M}])(?:out of (?:town|station|city)|travell?ing|flight|train|away|on (?:leave|vacation|holiday)|not (?:at |in )?(?:home|town|here)|back (?:on|by)|(?:come|coming|return|returning|be) back|gaon|gaav|bahar|baahar|wapas aa\p{L}*|shaadi me(?:in)?|गाँव|गांव|बाहर|वापस आ[\p{L}\p{M}]*)(?![\p{L}\p{M}])|வெளியூர|ஊர்ல இல்ல|ஊரில் இல்லை/iu;
 /** "Till Monday, come after that", "after Monday", "somvar ke baad": the day after the one named. */
 const PAST_DAY = [w(`(?:till|until|til|upto|up to) (?:${DAY})(?=[^.!?]*(?:after|then|later))`), w(`after (?:${DAY})${PART_NEXT}`), w(`(?:${DAY}) (?:ke|k|के) (?:baad|bad|बाद)`), w(`(?:${DAY}) (?:tak|तक)(?=[^.!?]*(?:uske baad|baad me|bahar|baahar|nahi|नहीं|बाहर|उसके बाद))`), w(`(?:திங்கள்|செவ்வாய்|புதன்|வியாழன்|வெள்ளி|சனி)[\\p{L}\\p{M}]*\\s*(?:வரை|அப்புறம்|பிறகு)`, true)];
 
+/** "Monday won't work, the day after": the day after the one named. */
+const THE_NEXT = new RegExp(`(?<![\\p{L}\\p{M}])(${DAY})(?![\\p{L}\\p{M}])([^.!?]*?)(?:the day after(?! tomorrow)|(?:the )?next day|agle din|अगले दिन)(?![\\p{L}\\p{M}])`, 'iu');
 const RETURN_DAY = new RegExp(`(?<![\\p{L}\\p{M}])(?:(?:${DAY}) (?:tak|ko|तक|को) (?:wapas|वापस)[^,.!?।]*|(?:back|return(?:ing)?|home) (?:on|by|till|until) (?:${DAY}))`, 'giu');
 
 export function parseWhen(input: string, today: string): WhenParse {
   const t = normaliseSpoken(asciiDigits(input));
+  const next = t.match(THE_NEXT), named = next && parseWhen(next[1]!, today).date;
+  if (next && named) return { ...parseWhen(t.replace(next[0], ` ${next[2]} `), today), date: addDays(named, 1) };
   const out: WhenParse = {};
   const dates: string[] = [];
   const add = (d: string) => { if (!dates.includes(d)) dates.push(d); };

@@ -37,6 +37,11 @@ describe('the model may add, not overrule', () => {
     const ai: Answer = { language: 'hi', intents: ['wants_it', 'reschedule'], delivery_date: '2026-12-31', slot: 'evening' };
     for (const t of ['हाँ चाहिए, परसों शाम में आ जाइए।', 'जी मुझे यह ऑर्डर ज़रूर चाहिए और मैं घर पर ही रहूँगा तो आप परसों शाम को आराम से भेज दीजिए']) expect((await chat([t], { ai, lang: 'hi' })).state.pending).toMatchObject([{ date: '2026-12-30', slot: 'evening' }]);
   });
+  it('cannot turn "I was not home" into "nobody came", or drop "I will tell you"', async () => {
+    const ai: Answer = { language: 'hinglish', intents: ['attempt_disputed', 'wants_it'], delivery_date: null, slot: null };
+    expect((await chat(['Main ghar pe nahi tha, parso subah theek hai'], { ai, lang: 'hinglish' })).last).not.toMatch(/koi nahi pahuncha/);
+    expect((await chat(['Maine ye order nahi kiya tha, shayad mere bhai ne kiya hoga. Main puch ke batata hoon'], { ai: { ...ai, intents: ['not_ordered', 'family_ordered'] }, lang: 'hinglish' })).last).toMatch(/aaram se/);
+  });
   it('is not asked when the rules have read it all, and is when they have not', async () => {
     const ai: Answer = { language: 'en', intents: ['off_topic'], delivery_date: null, slot: null };
     for (const t of ['tomorrow evening please', 'Pagal ho kya, baar baar message kyun', 'cancel it', 'Send me a UPI link']) expect((await chat([t], { ai })).asked, t).toBe(0);
@@ -46,7 +51,7 @@ describe('the model may add, not overrule', () => {
 
 describe('ways people really say it', () => {
   const D = '2026-12-26'; // a Saturday
-  it.each<[string, string]>([['I am out of town till monday, come after that', '2026-12-29'], ['after monday', '2026-12-29'], ['somvar ke baad bhejna', '2026-12-29'], ['day after tomorrow', '2026-12-28'], ['Main bahar hoon, Monday tak wapas aa jaunga. Tuesday ko bhejna', '2026-12-29'], ['I will be back by monday, send it on tuesday', '2026-12-29'], ['weds morning pls', '2026-12-30'], ['3 din baad bhejna', '2026-12-29']])('%s', (t, date) => { expect(parseWhen(t, D).date).toBe(date); });
+  it.each<[string, string]>([['I am out of town till monday, come after that', '2026-12-29'], ['after monday', '2026-12-29'], ['somvar ke baad bhejna', '2026-12-29'], ['day after tomorrow', '2026-12-28'], ['Main bahar hoon, Monday tak wapas aa jaunga. Tuesday ko bhejna', '2026-12-29'], ['I will be back by monday, send it on tuesday', '2026-12-29'], ['My flight lands late on monday so the day after works best, sometime after lunch', '2026-12-29'], ['monday nahi, agle din', '2026-12-29'], ['weds morning pls', '2026-12-30'], ['3 din baad bhejna', '2026-12-29']])('%s', (t, date) => { expect(parseWhen(t, D).date).toBe(date); });
   it('away past the last bookable day goes to a person instead of a day they are not home', async () => { expect((await chat(['abhi gaon me hu, 2 january ko wapas aaunga'], { lang: 'hinglish' })).state).toMatchObject({ phase: 'handoff', handoffReason: 'customer is away until after the last day we can book' }); });
   it('"I\'ll tell you tomorrow" is not "deliver tomorrow"', async () => { for (const t of ["I'll let you know tomorrow", 'kal bataunga', 'पूछ कर बताता हूँ', 'let me check with my wife and tell you', 'Maine ye order nahi kiya, bhai se puch ke batata hoon']) { const r = await chat([t]); expect(r.state.pending, t).toBeNull(); expect(r.state.phase).toBe('open'); } });
   it.each(['The box was open so I did not take it', 'delivery boy ne 50 rupaye extra maange isliye nahi liya', 'डिब्बा टूटा हुआ था', 'பார்சல் திறந்திருந்தது'])('a person looks into it: %s', async (t) => { expect((await chat([t], { reason: 'CUSTOMER_REFUSED' })).state.phase).toBe('handoff'); });
