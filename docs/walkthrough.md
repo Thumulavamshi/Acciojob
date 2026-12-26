@@ -82,7 +82,7 @@ RTO rate will not move in week 1, because returns take days to close. Tell Ritu 
 
 ## Likely questions
 
-- **"Is 100% on the samples real?"** The rules were written with those samples in view, so it proves coverage, not accuracy on new customers.
+- **"Is 100% on the samples real?"** The rules were written with those samples in view, so it proves coverage, not accuracy on new customers. So we also played 89 conversations against the live site with the AI on: 39 of the client's samples and 50 new ones. No booking landed on a day the customer hadn't agreed to. The round before that did find one, which is the story above.
 - **"What did testing change?"** The biggest find: "I'm not sure" booked a delivery, because it contains "sure". Now a yes counts only if nothing in the message holds it back.
 - **"What if the AI is down?"** Rules carry on alone. After repeated failures we stop calling it for a while.
 - **"What if you crash mid-booking?"** The write was saved first with a fixed key. The next process repeats the same write, and the TMS treats it as the same booking.
