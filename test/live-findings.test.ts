@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { handleMessage, openConversation, type AgentPorts } from '../src/agent/engine.js';
 import type { CaseContext, WriteOp } from '../src/agent/types.js';
 import type { Lang } from '../src/nlu/language.js';
+import { mayHoldAddress, parseAddress } from '../src/agent/address.js';
 import { detectIntents } from '../src/nlu/rules.js';
 
 /** Found by playing customers against the deployed site. */
@@ -31,3 +32,15 @@ it.each([['two days later', { today: '2026-12-30', hour: 10 }, '2026-12-30'], ['
   expect((await play(['today evening', 'yes', 'yes'], 'en', undefined, [], [at, later, later])).ops).toEqual([{ type: 'reattempt', date: offered, slot: 'evening' }]);
 });
 it('after switching to online payment, the order is no longer cash on delivery', async () => { expect((await play(['I will pay online', 'yes', 'what is this order'])).last).toMatch(/\(online\)/); });
+
+/** Legal: addresses never reach an outside model. People say numbers as words, on calls above all. */
+it.each(['my address is flat twelve, M G Road, Bengaluru', 'house number forty two gandhi nagar', 'पता है फ्लैट नंबर बारह एमजी रोड', 'मकान नंबर बयालीस गांधी नगर', 'பிளாட் பன்னிரண்டு எம் ஜி ரோடு', 'pincode five six zero zero three eight', 'पिनकोड पाँच छह शून्य शून्य तीन आठ', 'my number is nine eight seven six five double four three two one', 'behind the school on temple street'])('never shown to the model: %s', async (text) => {
+  let asked = 0; const llm = { model: 'm', extract: async () => { asked++; return undefined; } }, state = openConversation(c, 'en').state;
+  await handleMessage(state, c, text, { today: '2026-12-26', hour: 12, llm, checkPincode: async () => ({ status: 'ok' }), execute: async () => [] } as unknown as AgentPorts);
+  expect(asked).toBe(0); expect(mayHoldAddress(text)).toBe(true);
+});
+it('numbers said as words are read as numbers', () => {
+  expect(parseAddress('flat four zero two, sai residency, pincode five six zero zero three eight')).toMatchObject({ line1: 'flat 402, sai residency', pincode: '560038' });
+  expect(parseAddress('house number forty two gandhi nagar')).toMatchObject({ line1: 'house number 42 gandhi nagar' });
+});
+it.each(['tomorrow evening after office', 'no one came to my house', 'send it to my house tomorrow', 'address is wrong', 'one of my family ordered it', 'kal shaam ko do baje bhej do'])('ordinary messages still get the model’s help: %s', (t) => { expect(mayHoldAddress(t)).toBe(false); });

@@ -1,3 +1,4 @@
+import { ANY_NUMBER_WORD, hasSpokenDigits, spokenNumbers } from '../nlu/spoken.js';
 import { asciiDigits } from '../safety/pii.js';
 import { findMalformedPincode, findPincode } from '../geo/pincode.js';
 
@@ -34,13 +35,22 @@ export const looksLikeAddress = (t: string) => {
   return (STREETY.test(s) && /\d/.test(s)) || LANDMARKS.some((re) => re.test(s)) && /\d|,/.test(s);
 };
 
-/** Broader than looksLikeAddress, and used only to keep text away from the model, so false alarms are cheap. */
-export const mayHoldAddress = (t: string) => looksLikeAddress(t) || LANDMARKS.some((re) => re.test(asciiDigits(t)));
+const PLACE = new RegExp(`${B}(?:road|rd|street|nagar|colony|layout|society|enclave|extension|vihar|marg|chowk|bazaar|bazar|salai|theru|puram|mohalla|apartments?|residency|building|towers?|heights|complex|sector|गली|रोड|स्ट्रीट|नगर|कॉलोनी|सेक्टर|मोहल्ला|चौक|अपार्टमेंट|बिल्डिंग|सोसाइटी|தெரு|நகர்|சாலை|ரோடு|ரோட்|ஸ்ட்ரீட்|காலனி|அபார்ட்மெண்ட்)${E}`, 'iu');
+const ADDRESS_WORD = /(?<![\p{L}\p{M}])(?:address|adress|pata|mugavari|landmark|pin ?code|पता|पते|एड्रेस|लैंडमार्क|पिनकोड|முகவரி|அட்ரஸ்|பின்கோடு|லேண்ட்மார்க்)/iu;
+/**
+ * Broader than looksLikeAddress, and used only to keep text away from the model (and to
+ * end the topic on a call), so false alarms are cheap. A miss breaks a legal rule.
+ */
+export const mayHoldAddress = (raw: string): boolean => {
+  const t = asciiDigits(raw).normalize('NFC').replace(/\b(?:no|some|any|every)[ -]?one\b/gi, 'nobody'); // not a number
+  return looksLikeAddress(t) || LANDMARKS.some((re) => re.test(t)) || PLACE.test(t) || hasSpokenDigits(t) || (STREETY.test(t) && ANY_NUMBER_WORD.test(t))
+    || (ADDRESS_WORD.test(t) && (t.match(/[\p{L}\p{M}\p{N}]+/gu) ?? []).length >= 6);
+};
 
 export interface ParseHints { expecting?: 'address' | 'line1' | 'landmark' | 'pincode' | null }
 
 export function parseAddress(input: string, hints: ParseHints = {}): AddressParse {
-  let s = asciiDigits(input).normalize('NFC').replace(PHONE, ' ');
+  let s = spokenNumbers(asciiDigits(input)).replace(PHONE, ' ');
   const out: AddressParse = { spans: [] };
   const pin = findPincode(s);
   const labelled = findMalformedPincode(s);

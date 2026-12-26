@@ -20,7 +20,7 @@ export const isFiller = (t: string) => /^(?:(?:a+h*|u+h+|u+m+|h+m+|e+r+|m+|आ+�
 
 /** The chat templates say "reply" and "send"; on a call people speak. */
 const SAY: [RegExp, string][] = [
-  [/\breply (YES|AGENT)\b/gi, 'say $1'], [/\breply to you here\b/g, 'message you'], [/I will message you here/g, 'I will message you'],
+  [/\bReply (YES|AGENT)\b/g, 'Say $1'], [/\breply (YES|AGENT)\b/g, 'say $1'], [/\breply to you here\b/g, 'message you'], [/I will message you here/g, 'I will message you'],
   [/"([^"]+)" लिखें/g, '$1 बोलें'], [/AGENT लिखें/g, 'एजेंट बोलें'], [/यहीं (जवाब देगा|बताऊँगा)/g, 'मैसेज पर $1'],
   [/"([^"]+)" என்று அனுப்பவும்/g, '$1 என்று சொல்லுங்கள்'], [/AGENT (என்று|என) அனுப்பவும்/g, 'ஏஜென்ட் என்று சொல்லுங்கள்'],
 ];
