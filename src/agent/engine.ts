@@ -153,6 +153,9 @@ class Turn {
       return;
     }
 
+    // They told us the parcel isn't theirs, so nothing they say next may change it. The desk decides.
+    if (s.phase === 'handoff' && s.handoffReason === 'wrong number') { this.reply(this.t('handoff')); return; }
+
     const newWhen = !!(u.when.date || u.when.part || u.when.alternatives || u.when.anytime || u.when.invalidDate);
     const newAddr = !!(u.address.line1 || u.address.landmark || u.address.pincode || u.address.badPincode);
     const wantsReturn = has('cancel', 'not_ordered') && !has('keep_order', 'family_ordered');

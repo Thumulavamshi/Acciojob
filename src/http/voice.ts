@@ -11,7 +11,7 @@ import { safeEqual, type Secrets } from '../lib/crypto.js';
 import { stableHash } from '../lib/ids.js';
 import { logger } from '../lib/logger.js';
 import { Bolna, BolnaError, modelName, type Spoken } from '../voice/bolna.js';
-import { LINES, needsAddress, safeToSay, speakable, spokenLang } from '../voice/speech.js';
+import { isFiller, LINES, needsAddress, safeToSay, speakable, spokenLang } from '../voice/speech.js';
 
 /**
  * Outbound calls for customers who don't reply on chat. What they say goes
@@ -76,6 +76,7 @@ export class Voice {
   /** One turn of a call: the customer's words in, our exact reply out. */
   private async turn(convId: string, call: string, said: string, n: number): Promise<string> {
     const { convs } = this.d, before = await convs.load(convId);
+    if (isFiller(said)) return LINES.listening[spokenLang(before.conv.lang)];
     // Bolna re-sends a turn when the caller talks over it. Same turn, same words: same answer, nothing done twice.
     const r = await convs.receive(convId, said.trim().slice(0, 2000) || '...', { clientId: `call:${call}:${n}:${stableHash(said).slice(0, 12)}`, budgetMs: 8_000, nativeScript: true });
     const { conv } = await convs.load(convId), l = spokenLang(conv.lang);
