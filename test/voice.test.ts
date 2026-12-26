@@ -105,6 +105,8 @@ describe('talking on a call', () => {
     expect((await db.query<{ text: string }>(`SELECT text FROM messages WHERE conversation_id=$1 AND sender='agent' ORDER BY id DESC LIMIT 1`, [id]))[0]!.text).toContain('Koramangala');
   });
   it('waits through "ah" and "um" instead of saying it did not understand', async () => { const { id } = await open(); await ring(id); const c = onCall(); for (const t of ['Ah.', 'Um, uh', 'Hmm...', 'ம்']) expect(await c.say(t)).toBe('Yes, please go ahead.'); expect((await conv(id)).state.counts.unclear).toBe(0); expect(await c.say('Ah. Tomorrow evening.')).toMatch(/confirm/); });
+  it.each(['my address is flat twelve, M G Road, Bengaluru', 'it is in Gandhi Nagar near the temple', 'pincode five six zero zero three eight'])('sends a spoken address back to chat: %s', async (t) => { const { id } = await open(); await ring(id); expect(await onCall().say(t)).toMatch(/^We need to check your delivery address/); });
+  it('"no one came to my house" on a call is a complaint, not an address', async () => { const { id } = await open(); await ring(id); expect(await onCall().say('No one came to my house')).toMatch(/sorry about that.*Which day/); });
   it('fills the silence while the TMS is slow', async () => { const { id } = await open(); await ring(id); const c = onCall(); await c.say('tomorrow evening'); tms.writeChaos = Array(200).fill('500_before'); expect(await c.say('yes')).toMatch(/^One moment, please\..*not confirmed yet/); }, 20_000);
 });
 

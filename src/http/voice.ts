@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
+import { mayHoldAddress } from '../agent/address.js';
 import { openConversation, reminderText } from '../agent/engine.js';
 import type { Config } from '../config.js';
 import type { ConvRow, Conversations, NdrRow } from '../core/conversations.js';
@@ -82,7 +83,7 @@ export class Voice {
     const { conv } = await convs.load(convId), l = spokenLang(conv.lang);
     if (r.status === 'human' || (!r.replies.length && r.status === 'needs_ops')) return { text: LINES.team[l], over: true };
     if (!r.replies.length) return { text: LINES.bye[l], over: true };
-    if (r.status === 'active' && needsAddress(conv.state)) return { text: LINES.address[l], over: true };
+    if (r.status === 'active' && (needsAddress(conv.state) || (mayHoldAddress(said) && conv.state.phase !== 'confirming'))) return { text: LINES.address[l], over: true };
     const text = r.replies.map((x) => speakable(x.text, l)).join(' ');
     return { text: safeToSay(r.status === 'active' ? text : `${text} ${LINES.bye[l]}`, l, before.ndr), over: r.status !== 'active' };
   }
