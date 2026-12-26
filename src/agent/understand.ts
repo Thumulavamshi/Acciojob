@@ -78,7 +78,7 @@ export async function understand({ text, state, today, pii, llm }: UnderstandInp
   const requested = requestedLanguage(text);
   const out: Understanding = { lang: requested ?? nextLanguage(state.lang, forWhen), languageRequested: !!requested, intents, when, address, source: 'rules' };
 
-  const trivial = intents.has('opt_out') || (isBareReply(text) && [...intents].every((i) => i === 'affirm' || i === 'deny' || i === 'thanks') && intents.size > 0)
+  const trivial = intents.has('opt_out') || (isBareReply(text) && [...intents].every((i) => i === 'affirm' || i === 'deny' || i === 'thanks' || i === 'human') && intents.size > 0)
     || !!(address.line1 && !busy) || (expecting !== null && address.spans.length > 0 && !busy) || !!(address.pincode && isBareReply(text));
   if (!llm || trivial) return out;
 

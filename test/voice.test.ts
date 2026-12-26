@@ -108,6 +108,18 @@ describe('talking on a call', () => {
   it('fills the silence while the TMS is slow', async () => { const { id } = await open(); await ring(id); const c = onCall(); await c.say('tomorrow evening'); tms.writeChaos = Array(200).fill('500_before'); expect(await c.say('yes')).toMatch(/^One moment, please\..*not confirmed yet/); }, 20_000);
 });
 
+describe('the simulated call in the browser', () => {
+  const sim = async (id: string) => { const token = (await conv(id)).chat_token, p = async (path: string, payload: object) => (await app.http.inject({ method: 'POST', url: `/api/chat/${token}/${path}`, payload })).json() as any; const start = await p('call', {}); let n = 0; return { start, p, say: (text: string) => p('call/say', { call: start.call, n: ++n, text }) }; };
+  it('refuses an address exactly like the real line', async () => {
+    const { n, id } = await open('en', 'ADDRESS_ISSUE'), c = await sim(id); await ring(id); expect(c.start).toMatchObject({ text: onCall().opening, over: true });
+    const r = await c.say('my address is flat 12 MG Road Bengaluru 560038'); expect(r).toMatchObject({ over: true }); expect(r.text).toMatch(/don’t take addresses/); expect(r.text).not.toMatch(/560038|MG Road|landmark/); expect(tms.events(n.awb, 'ADDRESS_UPDATED')).toHaveLength(0);
+  });
+  it('books in Hindi script for a Hinglish customer, works without Bolna, and a repeated turn does nothing twice', async () => {
+    await reboot({ BOLNA_API_KEY: '' }); const { n, id } = await open('hinglish'), c = await sim(id); expect(c.start.lang).toBe('hi'); expect((await c.say('कल शाम')).text).toMatch(/पुष्टि/);
+    const a = await c.say('हाँ'), b = await c.p('call/say', { call: c.start.call, n: 2, text: 'हाँ' }); expect(a).toMatchObject({ over: true }); expect(b.text).toBe(a.text); expect(tms.events(n.awb, 'REATTEMPT_SCHEDULED')).toHaveLength(1);
+  });
+});
+
 describe('who may use the reply address', () => {
   it('needs the key, and a call token from our own prompt', async () => {
     const { id } = await open(); await ring(id); const c = onCall(), say = (messages: object[], auth?: string) => c.raw({ model: c.model, messages }, auth);

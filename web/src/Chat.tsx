@@ -52,13 +52,13 @@ export function ChatPage({ token }: { token: string }) {
 }
 
 const LOCALE: Record<string, string> = { en: 'en-IN', hi: 'hi-IN', hinglish: 'hi-IN', ta: 'ta-IN', tanglish: 'ta-IN' };
-const spoken = (t: string) => t.replace(/\([^)]*STOP[^)]*\)/g, '').replace(/https?:\/\/\S+/g, '').replace(/[•\n]+/g, '. ').replace(/₹(\d+)/g, '$1 rupees');
-/** Browser phone call: speech in, same agent, speech out. Lets anyone try the voice flow without a telephony account. */
+interface Heard { text: string; lang: string; over: boolean }
+/** Browser phone call: the same server code as a real call, with the browser as the phone line. Lets anyone try it without a Bolna account. */
 export function CallPage({ token }: { token: string }) {
-  const { chat, load } = useChat(token);
+  const { chat } = useChat(token);
   const [phase, setPhase] = useState<'ringing' | 'speaking' | 'listening' | 'thinking' | 'ended'>('ringing');
-  const [note, setNote] = useState(''), [typed, setTyped] = useState('');
-  const on = useRef(false), rec = useRef<{ stop(): void } | null>(null);
+  const [note, setNote] = useState(''), [typed, setTyped] = useState(''), [heard, setHeard] = useState('');
+  const on = useRef(false), rec = useRef<{ stop(): void } | null>(null), line = useRef({ call: '', n: 0, lang: 'en' });
   const Rec = (window as unknown as Record<string, new () => any>).SpeechRecognition ?? (window as unknown as Record<string, new () => any>).webkitSpeechRecognition;
   const hang = () => { on.current = false; speechSynthesis.cancel(); rec.current?.stop(); setPhase('ended'); };
   useEffect(() => () => { on.current = false; speechSynthesis.cancel(); rec.current?.stop(); }, []);
@@ -73,30 +73,34 @@ export function CallPage({ token }: { token: string }) {
   };
   const speak = (t: string, lang: string, then: () => void) => {
     if (!on.current) return; setPhase('speaking');
-    const u = new SpeechSynthesisUtterance(spoken(t)); u.lang = LOCALE[lang] ?? 'en-IN'; const v = speechSynthesis.getVoices().find((x) => x.lang.replace('_', '-') === u.lang); if (v) u.voice = v;
+    const u = new SpeechSynthesisUtterance(t); u.lang = LOCALE[lang] ?? 'en-IN'; const v = speechSynthesis.getVoices().find((x) => x.lang.replace('_', '-') === u.lang); if (v) u.voice = v;
     let done = false; const fin = () => { if (!done) { done = true; then(); } }; u.onend = fin; u.onerror = fin; speechSynthesis.speak(u);
   };
   const turn = async (words: string) => {
     rec.current?.stop(); setPhase('thinking'); setNote(`Customer: “${words}”`);
-    const last = chat?.messages.at(-1)?.id ?? 0;
     try {
-      await api(`/api/chat/${token}/messages`, { method: 'POST', body: { text: words, client_id: crypto.randomUUID() } });
-      const c = await load(); if (!c) throw new Error();
-      const said = c.messages.filter((m) => m.id > last && m.sender !== 'me').map((m) => m.text).join(' ');
-      speak(said || ' ', c.lang, () => (c.status === 'active' ? listen(c.lang) : hang()));
+      // The same number on a retry, so a lost response never says it twice.
+      const r = await api<Heard>(`/api/chat/${token}/call/say`, { method: 'POST', body: { text: words, call: line.current.call, n: line.current.n + 1 } });
+      line.current.n++; say(r);
     } catch { setNote('The line dropped. Say it again.'); setPhase('listening'); }
   };
-  const answer = async () => { on.current = true; const c = chat ?? await load(); if (c) speak(c.messages.filter((m) => m.sender !== 'me').at(-1)?.text ?? '', c.lang, () => listen(c.lang)); };
+  const say = (r: Heard) => { line.current.lang = r.lang; setHeard(r.text); speak(r.text, r.lang, () => (r.over ? hang() : listen(r.lang))); };
+  const answer = async () => {
+    on.current = true; setNote('');
+    try { const r = await api<Heard & { call: string }>(`/api/chat/${token}/call`, { method: 'POST', body: {} }); line.current = { call: r.call, n: 0, lang: r.lang }; say(r); }
+    catch { on.current = false; setNote('The call didn’t connect. Try again.'); }
+  };
   if (!chat) return <div className="center"><p>Connecting…</p></div>;
   return (
     <div className="call">
       <p className="call-tag">Simulated call in your browser</p>
       <div className={`call-av ${phase}`} aria-hidden>{chat.brand.charAt(0)}</div><h1>{chat.brand} delivery</h1>
       <p role="status">{{ ringing: 'Incoming call', speaking: 'Assistant is speaking', listening: 'Listening', thinking: 'One moment', ended: 'Call ended' }[phase]}</p>
+      {heard && <p className="call-note" aria-live="polite">{heard}</p>}
       <p className="call-note">{note}</p>
       {phase === 'ringing' || phase === 'ended' ? <button className="btn primary" onClick={() => void answer()}>{phase === 'ended' ? 'Call again' : 'Answer'}</button> : <>
         <form onSubmit={(e) => { e.preventDefault(); if (typed.trim()) { void turn(typed.trim()); setTyped(''); } }}><input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Or type what the customer says" aria-label="What the customer says" /><button className="btn" disabled={phase !== 'listening'}>Say</button></form>
-        <div className="row">{phase === 'listening' && Rec && <button className="btn" onClick={() => listen(chat.lang)}>Listen again</button>}<button className="btn danger" onClick={hang}>Hang up</button></div></>}
+        <div className="row">{phase === 'listening' && Rec && <button className="btn" onClick={() => listen(line.current.lang)}>Listen again</button>}<button className="btn danger" onClick={hang}>Hang up</button></div></>}
       <a href={`/c/${token}`}>See this as a chat</a>
     </div>
   );

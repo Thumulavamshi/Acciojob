@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { dur, LANG, OUTCOME, REASON, useLoad, words } from './api.js';
-interface M { total: number; contacted: number; replied: number; simulated: number; resolved: number; resolved_by_agent: number; rescued: number; rto: number; needs_ops: number; human: number; opted_out: number; median_resolve_s: number | null; median_first_contact_s: number | null; byReason: G[]; byLang: G[]; byOutcome: { key: string; n: number }[]; writes: Record<string, number>; cost: { llm_inr: number; llm_reads: number; channel_inr: number; voice_inr: number; calls: number; per_rescue_inr: number | null; channel_rate_inr: number } }
+interface M { total: number; contacted: number; replied: number; simulated: number; resolved: number; resolved_by_agent: number; rescued: number; rto: number; needs_ops: number; human: number; opted_out: number; median_resolve_s: number | null; median_first_contact_s: number | null; byReason: G[]; byLang: G[]; byOutcome: { key: string; n: number }[]; writes: Record<string, number>; cost: { llm_inr: number; llm_reads: number; channel_inr: number; voice_inr: number; calls: number; per_rescue_inr: number | null; per_rescue_replied_inr: number | null; channel_rate_inr: number } }
 interface G { key: string; contacted: number; rescued: number }
 const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : '–');
 const inr = (n: number) => `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -20,6 +20,7 @@ export function Metrics({ rev }: { rev: number }) {
         <Tile label="Median time to resolve" value={dur(m.median_resolve_s)} sub={<Goal ok={m.median_resolve_s == null ? null : m.median_resolve_s < 7200}>Target: under 2 h</Goal>} />
         <Tile label="Cost per rescue" value={m.cost.per_rescue_inr == null ? '–' : inr(m.cost.per_rescue_inr)} sub={<Goal ok={m.cost.per_rescue_inr == null ? null : !over}>Limit: ₹10</Goal>} />
       </div>
+      {over && m.cost.per_rescue_replied_inr != null && <p className="note">Customers who replied cost {inr(m.cost.per_rescue_replied_inr)} per rescue. The rest of the {inr(m.cost.per_rescue_inr!)} is messages to the {(m.contacted - m.replied).toLocaleString('en-IN')} who haven’t replied. In the sandbox those customers are made up, so they can’t.</p>}
       <div className="charts">
         <Rate title="Rescue rate by failure reason" rows={m.byReason} name={(k) => REASON[k] ?? k} />
         <Rate title="Rescue rate by language" rows={m.byLang} name={(k) => LANG[k] ?? k} />

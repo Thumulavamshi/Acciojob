@@ -74,17 +74,28 @@ export class Voice {
   }
 
   /** One turn of a call: the customer's words in, our exact reply out. */
-  private async turn(convId: string, call: string, said: string, n: number): Promise<string> {
+  private async turn(convId: string, call: string, said: string, n: number): Promise<{ text: string; over: boolean }> {
     const { convs } = this.d, before = await convs.load(convId);
-    if (isFiller(said)) return LINES.listening[spokenLang(before.conv.lang)];
+    if (isFiller(said)) return { text: LINES.listening[spokenLang(before.conv.lang)], over: false };
     // Bolna re-sends a turn when the caller talks over it. Same turn, same words: same answer, nothing done twice.
     const r = await convs.receive(convId, said.trim().slice(0, 2000) || '...', { clientId: `call:${call}:${n}:${stableHash(said).slice(0, 12)}`, budgetMs: 8_000, nativeScript: true });
     const { conv } = await convs.load(convId), l = spokenLang(conv.lang);
-    if (r.status === 'human' || (!r.replies.length && r.status === 'needs_ops')) return LINES.team[l];
-    if (!r.replies.length) return LINES.bye[l];
-    if (r.status === 'active' && needsAddress(conv.state)) return LINES.address[l];
+    if (r.status === 'human' || (!r.replies.length && r.status === 'needs_ops')) return { text: LINES.team[l], over: true };
+    if (!r.replies.length) return { text: LINES.bye[l], over: true };
+    if (r.status === 'active' && needsAddress(conv.state)) return { text: LINES.address[l], over: true };
     const text = r.replies.map((x) => speakable(x.text, l)).join(' ');
-    return safeToSay(r.status === 'active' ? text : `${text} ${LINES.bye[l]}`, l, before.ndr);
+    return { text: safeToSay(r.status === 'active' ? text : `${text} ${LINES.bye[l]}`, l, before.ndr), over: r.status !== 'active' };
+  }
+
+  /** The browser's simulated call: the same words and rules as a real one, without a phone line. */
+  async simulateStart(convId: string): Promise<{ call: string; text: string; lang: Spoken; over: boolean }> {
+    const { conv, ndr } = await this.d.convs.load(convId), l = spokenLang(conv.lang), call = Date.now().toString(36);
+    if (!mayCall(conv)) return { call, text: conv.status === 'human' || conv.status === 'needs_ops' ? LINES.team[l] : LINES.bye[l], lang: l, over: true };
+    return { call, text: await this.opening(conv, ndr, l), lang: l, over: needsAddress(conv.state) };
+  }
+  async simulateTurn(convId: string, call: string, said: string, n: number): Promise<{ text: string; lang: Spoken; over: boolean }> {
+    const r = await this.turn(convId, `sim-${call}`, said, n);
+    return { ...r, lang: spokenLang((await this.d.convs.load(convId)).conv.lang) };
   }
 
   routes(http: FastifyInstance): void {
@@ -105,7 +116,7 @@ export class Voice {
       const l = spokenLang((await convs.load(who.convId)).conv.lang);
       // A TMS write can take seconds. Silence on a phone line sounds like a dropped call.
       const wait = setTimeout(() => out.say(LINES.wait[l]), 1_500);
-      try { return out.end(await this.turn(who.convId, who.call, textOf(said.at(-1)!.content), said.length)); }
+      try { return out.end((await this.turn(who.convId, who.call, textOf(said.at(-1)!.content), said.length)).text); }
       catch (e) { logger.error({ err: e }, 'call turn failed'); return out.end(LINES.trouble[l]); }
       finally { clearTimeout(wait); }
     });
