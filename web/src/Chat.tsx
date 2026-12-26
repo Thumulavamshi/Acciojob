@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, time, useStream } from './api.js';
-interface Msg { id: number; sender: 'me' | 'agent' | 'ops'; text: string; created_at: string }
+interface Msg { id: number; sender: 'me' | 'agent' | 'ops'; text: string; via: string | null; created_at: string }
 interface Chat { brand: string; lang: string; status: string; messages: Msg[] }
 
 function useChat(token: string) {
@@ -38,7 +38,7 @@ export function ChatPage({ token }: { token: string }) {
     <div className="wa">
       <header><div className="wa-av" aria-hidden>{chat.brand.charAt(0)}</div><div><h1>{chat.brand} delivery</h1><p>{typing ? 'typing…' : chat.status === 'human' ? 'You’re chatting with our team' : 'Delivery assistant, via Dellivery'}</p></div></header>
       <main aria-live="polite">
-        {chat.messages.map((m) => <div key={m.id} className={`bub ${m.sender === 'me' ? 'me' : 'them'}`}>{m.sender === 'ops' && <b>Dellivery team</b>}<span><Linkify text={m.text} /></span><time>{time(m.created_at)}</time></div>)}
+        {chat.messages.map((m) => <div key={m.id} className={`bub ${m.sender === 'me' ? 'me' : 'them'}`}>{m.sender === 'ops' && <b>Dellivery team</b>}{m.via === 'call' && <em className="via">On a call</em>}<span><Linkify text={m.text} /></span><time>{time(m.created_at)}</time></div>)}
         {pending.map((m) => <div key={m.id} className="bub me"><span>{m.text}</span>{m.state === 'failed' ? <button className="retry" onClick={() => void deliver(m.id, m.text)}>Not sent. Tap to retry</button> : <time>sending</time>}</div>)}
         {typing && <div className="bub them dots" aria-label="Assistant is typing"><i /><i /><i /></div>}
         <div ref={end} />

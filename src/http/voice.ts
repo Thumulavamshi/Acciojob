@@ -68,10 +68,16 @@ export class Voice {
     if (Number(recent.here)) throw new Conflict('A call was placed less than a minute ago');
     if (Number(recent.day) >= cfg.VOICE_MAX_PER_DAY) throw new Conflict(`Daily limit of ${cfg.VOICE_MAX_PER_DAY} calls reached (VOICE_MAX_PER_DAY)`);
     const { ndr } = await convs.load(conv.id), l = spokenLang(conv.lang), test = cfg.VOICE_TEST_NUMBER;
+    const opening = await this.opening(conv, ndr, l), token = this.token(conv.id);
     let execution: string | null;
-    try { execution = await this.bolna.call(l, e164(test ?? ndr.phone.replace(/\D/g, '').slice(-10)), { opening: await this.opening(conv, ndr, l), call_token: this.token(conv.id) }); }
+    try { execution = await this.bolna.call(l, e164(test ?? ndr.phone.replace(/\D/g, '').slice(-10)), { opening, call_token: token }); }
     catch (e) { throw e instanceof BolnaError ? new Conflict(e.message) : e; }
-    await addTimeline(db, { tenantId: conv.tenant_id, awb: conv.awb, conversationId: conv.id, type: 'voice_call_placed', actor, detail: { ...(test ? { to: 'test number' } : {}), lang: l, ...(execution ? { execution } : {}) } });
+    await addTimeline(db, { tenantId: conv.tenant_id, awb: conv.awb, conversationId: conv.id, type: 'voice_call_placed', actor, detail: { ...(test ? { to: 'test number' } : {}), lang: l, call: token.split('.')[1], opening, ...(execution ? { execution } : {}) } });
+  }
+  /** Written down once we know someone picked up: when they first speak, or when the call ends after being connected. */
+  private async noteOpening(convId: string, call: string): Promise<void> {
+    const p = (await this.d.db.query<{ detail: { opening?: string } }>(`SELECT t.detail FROM timeline t JOIN conversations c ON c.id=t.conversation_id WHERE c.id=$1 AND c.status<>'opted_out' AND t.type='voice_call_placed' AND t.detail->>'call'=$2`, [convId, call]))[0];
+    if (p?.detail.opening) await this.d.convs.recordOpening(convId, call, p.detail.opening);
   }
 
   /** One turn of a call: the customer's words in, our exact reply out. */
@@ -79,20 +85,32 @@ export class Voice {
     const { convs } = this.d, before = await convs.load(convId);
     if (isFiller(said)) return { text: LINES.listening[spokenLang(before.conv.lang)], over: false };
     // Bolna re-sends a turn when the caller talks over it. Same turn, same words: same answer, nothing done twice.
-    const r = await convs.receive(convId, said.trim().slice(0, 2000) || '...', { clientId: `call:${call}:${n}:${stableHash(said).slice(0, 12)}`, budgetMs: 8_000, nativeScript: true });
-    const { conv } = await convs.load(convId), l = spokenLang(conv.lang);
-    if (r.status === 'human' || (!r.replies.length && r.status === 'needs_ops')) return { text: LINES.team[l], over: true };
-    if (!r.replies.length) return { text: LINES.bye[l], over: true };
-    if (r.status === 'active' && (needsAddress(conv.state) || (mayHoldAddress(said) && conv.state.phase !== 'confirming'))) return { text: LINES.address[l], over: true };
-    const text = r.replies.map((x) => speakable(x.text, l)).join(' ');
-    return { text: safeToSay(r.status === 'active' ? text : `${text} ${LINES.bye[l]}`, l, before.ndr), over: r.status !== 'active' };
+    let over = false;
+    const r = await convs.receive(convId, said.trim().slice(0, 2000) || '...', {
+      clientId: `call:${call}:${n}:${stableHash(said).slice(0, 12)}`, budgetMs: 8_000, nativeScript: true,
+      speak: ({ state, status, replies }) => {
+        const l = spokenLang(state.lang);
+        if (!replies.length) { over = true; return { text: LINES.team[l], sendInChat: false }; }
+        // Addresses are settled in chat, so the question goes there while the caller hears why.
+        if (status === 'active' && (needsAddress(state) || (mayHoldAddress(said) && state.phase !== 'confirming'))) { over = true; return { text: LINES.address[l], sendInChat: true }; }
+        over = status !== 'active';
+        const text = replies.map((x) => speakable(x, l)).join(' '), safe = safeToSay(over ? `${text} ${LINES.bye[l]}` : text, l, before.ndr);
+        return { text: safe, sendInChat: safe === LINES.address[l] };
+      },
+    });
+    const l = spokenLang((await convs.load(convId)).conv.lang);
+    if (r.duplicate) over = r.status !== 'active' || r.spoken === LINES.address[l];
+    return r.spoken ? { text: r.spoken, over } : { text: LINES.bye[l], over: true };
   }
 
   /** The browser's simulated call: the same words and rules as a real one, without a phone line. */
   async simulateStart(convId: string): Promise<{ call: string; text: string; lang: Spoken; over: boolean }> {
     const { conv, ndr } = await this.d.convs.load(convId), l = spokenLang(conv.lang), call = Date.now().toString(36);
     if (!mayCall(conv)) return { call, text: conv.status === 'human' || conv.status === 'needs_ops' ? LINES.team[l] : LINES.bye[l], lang: l, over: true };
-    return { call, text: await this.opening(conv, ndr, l), lang: l, over: needsAddress(conv.state) };
+    const text = await this.opening(conv, ndr, l);
+    await addTimeline(this.d.db, { tenantId: conv.tenant_id, awb: conv.awb, conversationId: conv.id, type: 'simulated_call', actor: 'customer', detail: { lang: l } });
+    await this.d.convs.recordOpening(convId, `sim-${call}`, text);
+    return { call, text, lang: l, over: needsAddress(conv.state) };
   }
   async simulateTurn(convId: string, call: string, said: string, n: number): Promise<{ text: string; lang: Spoken; over: boolean }> {
     const r = await this.turn(convId, `sim-${call}`, said, n);
@@ -117,7 +135,7 @@ export class Voice {
       const l = spokenLang((await convs.load(who.convId)).conv.lang);
       // A TMS write can take seconds. Silence on a phone line sounds like a dropped call.
       const wait = setTimeout(() => out.say(LINES.wait[l]), 1_500);
-      try { return out.end((await this.turn(who.convId, who.call, textOf(said.at(-1)!.content), said.length)).text); }
+      try { await this.noteOpening(who.convId, who.call); return out.end((await this.turn(who.convId, who.call, textOf(said.at(-1)!.content), said.length)).text); }
       catch (e) { logger.error({ err: e }, 'call turn failed'); return out.end(LINES.trouble[l]); }
       finally { clearTimeout(wait); }
     });
@@ -127,8 +145,9 @@ export class Voice {
       const b = z.object({ id: z.string().max(100).optional(), execution_id: z.string().max(100).optional(), status: z.string().max(40), termination_reason: z.string().max(60).nullish(), conversation_duration: z.coerce.number().catch(0) }).parse(req.body);
       const id = b.id ?? b.execution_id;
       if (!id || !/^(completed|no-answer|busy|failed|canceled|stopped|error|balance-low)$/.test(b.status)) return { ok: true };
-      const placed = (await db.query<{ tenant_id: string; awb: string; conversation_id: string }>(`SELECT tenant_id, awb, conversation_id FROM timeline WHERE type='voice_call_placed' AND detail->>'execution'=$1`, [id]))[0];
+      const placed = (await db.query<{ tenant_id: string; awb: string; conversation_id: string; detail: { call?: string } }>(`SELECT tenant_id, awb, conversation_id, detail FROM timeline WHERE type='voice_call_placed' AND detail->>'execution'=$1`, [id]))[0];
       const known = await db.query(`SELECT 1 FROM timeline WHERE type='voice_call_ended' AND detail->>'execution'=$1`, [id]);
+      if (placed?.detail.call && b.conversation_duration > 0) await this.noteOpening(placed.conversation_id, placed.detail.call);
       if (placed && !known.length) await addTimeline(db, { tenantId: placed.tenant_id, awb: placed.awb, conversationId: placed.conversation_id, type: 'voice_call_ended', actor: 'system', detail: { result: b.termination_reason ?? b.status /* a declined call can still say "completed" */, seconds: Math.round(b.conversation_duration), execution: id } });
       return { ok: true };
     });

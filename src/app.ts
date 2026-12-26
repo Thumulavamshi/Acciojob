@@ -91,7 +91,7 @@ export async function buildApp({ cfg, db, llm, clock = systemClock, tmsOverrides
     if (!c) throw new NotFound('Chat not found');
     return c;
   };
-  const chatMessages = (id: string, after: number) => db.query(`SELECT id, CASE WHEN sender='customer' THEN 'me' ELSE sender END AS sender, text, created_at FROM messages WHERE conversation_id=$1 AND id>$2 ORDER BY id`, [id, after]);
+  const chatMessages = (id: string, after: number) => db.query(`SELECT id, CASE WHEN sender='customer' THEN 'me' ELSE sender END AS sender, text, via, created_at FROM messages WHERE conversation_id=$1 AND id>$2 ORDER BY id`, [id, after]);
   http.get<{ Params: { token: string }; Querystring: { after?: string } }>('/api/chat/:token', async (req) => {
     const c = await byToken(req.params.token);
     return { brand: c.brand, lang: c.lang, status: c.status, messages: await chatMessages(c.id, Number(req.query.after) || 0) };

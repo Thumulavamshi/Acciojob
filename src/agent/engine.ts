@@ -135,7 +135,8 @@ class Turn {
   }
   private handoff(reason: string, key: MsgKey = 'handoff', p: Record<string, string> = {}) {
     this.s.pending = null; this.s.asked = null; this.s.handoffReason = reason;
-    this.set('handoff', this.s.outcome ?? 'handoff');
+    // "Ended politely" and "No reply" stop being true once a person is asked for. A booking still stands.
+    this.set('handoff', !this.s.outcome || this.s.outcome === 'closed_abuse' || this.s.outcome === 'no_reply' ? 'handoff' : this.s.outcome);
     this.note('handoff', { reason });
     this.reply(this.t(key, p));
   }
