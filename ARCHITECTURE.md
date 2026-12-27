@@ -24,6 +24,35 @@ One Node service and one Postgres database. A queue broker or separate workers w
 | Calls | `src/http/voice.ts`, `src/voice` |
 | Console and chat | `web/src` |
 
+## Data model
+
+Postgres. The schema is in [`src/db/schema.ts`](src/db/schema.ts).
+
+```mermaid
+erDiagram
+    tenants ||--o{ ndrs : "has"
+    ndrs ||--o{ conversations : "one live chat each"
+    conversations ||--o{ messages : "contains"
+    ndrs ||--o{ write_ops : "changes to the TMS"
+    ndrs ||--o{ timeline : "every event, by AWB"
+    conversations ||--o{ llm_calls : "AI use and cost"
+    tenants ||--o{ brands : "settings per brand"
+    tenants ||--o{ opt_outs : "who said STOP"
+```
+
+| Table | Holds | Rule the database enforces |
+|---|---|---|
+| `tenants` | One row per TMS key, encrypted. `pilot` or `eval` (test hooks) | |
+| `ndrs` | Each failed delivery as last seen in the TMS | One row per NDR, so polling and the webhook can both report it |
+| `conversations` | Status, language, outcome, and the agent's state as JSON | One live chat per NDR |
+| `messages` | Every message, and whether it was said on a call | A retried message is stored once |
+| `write_ops` | The outbox: every change sent to the TMS, its key, attempts and result | One row per key, and **one pending or confirmed re-attempt per NDR** |
+| `timeline` | Every event for a shipment, in order | |
+| `opt_outs` | A hash of the phone number, or the AWB for test shipments | One row per number or AWB |
+| `llm_calls` | Model, tokens, time and cost. Never the message text | |
+| `brands` | Tone, languages and allowed actions | |
+| `kv` | Small state: the polling position, the background worker's lease, Bolna agent ids | |
+
 ## Decisions worth explaining
 
 **The model proposes, code decides.** Understanding runs local rules first. Only messages the rules can't settle go to the model, which returns a fixed set of fields. A deterministic policy picks the next step and a template supplies the words. A promise of money can't be generated because no generated text is ever sent. The cost: replies are less varied.
@@ -72,6 +101,17 @@ Bolna normally runs a conversation with a language model. Here, its "custom LLM"
 - **Slow TMS:** after 1.5 seconds the caller hears "One moment, please".
 - **Speech-to-text:** English words in Hindi or Tamil script ("टुमॉरो इवनिंग") are mapped to forms the rules know (`src/nlu/spoken.ts`).
 - **Hanging up:** Bolna can ask an AI model whether the call is over. In its public code that model is OpenAI's, which would share the transcript with one more company, so we use a silence timer instead.
+
+## Trade-offs
+
+| We chose | Over | Because | Cost |
+|---|---|---|---|
+| Fixed templates | AI-written replies | One invented discount already cost a brand 10% | Replies sound less natural |
+| AI only when our rules are unsure | AI on every message | On the live site the model moved a day the rules had read correctly | We maintain language rules |
+| Reading back before every write | Booking straight away | A wrong courier trip costs more than one message | One extra turn |
+| One service and Postgres | A queue and separate workers | The TMS allows 30 calls a minute | Needs splitting at much larger volume |
+| A web chat | Real WhatsApp | Business approval takes weeks | Real open and reply rates are unknown |
+| "Rescued" means a slot is booked | Claiming deliveries | The sandbox doesn't report deliveries | The number says less than Ritu wants |
 
 ## Known limits
 

@@ -8,11 +8,35 @@ Speaks English, Hindi, Hinglish and Tamil, in either script.
 
 ## See it in two minutes
 
-**[Open the lab](https://ndr-rescue-0yee.onrender.com/lab)**: no sign-in. Chat as the customer, make the TMS lose a response just before you say "yes", and watch the booking still happen exactly once. Then book 100 deliveries against a plain retry and compare. The free server sleeps, so the first load can take a minute.
+**[Open the lab](https://ndr-rescue-0yee.onrender.com/lab)**: no sign-in. Chat as the customer, make the TMS lose a response just before you say "yes", and watch the booking still happen exactly once. Then book 100 deliveries against a plain retry and compare. It runs on a free server, so if it has gone to sleep the first load can take a minute.
 
-## Open the ops console
+## Test logins
 
-**[Open the site](https://ndr-rescue-0yee.onrender.com)** and click **Look around as a guest**. No password needed. Create a **Test NDR**, open **Customer's chat** beside it, and take over the conversation. Guests can't ring a phone or change settings. All data is from the TMS sandbox.
+| Where | How to get in |
+|---|---|
+| **[Ops console](https://ndr-rescue-0yee.onrender.com)** | Click **Look around as a guest**. No password |
+| **[Lab](https://ndr-rescue-0yee.onrender.com/lab)** | Open to everyone |
+| **Test hooks** | No sign-in. They use the TMS key you send |
+| **Running it yourself** | Any name, with the `OPS_PASSWORD` you set. Leave it empty locally and there is no sign-in |
+
+As a guest: create a **Test NDR**, open **Customer's chat** beside it, then **Take over**. Guests can't ring a phone or change settings, because the calling account rings the author's own phone. **Simulate call** runs the same conversation in the browser. All data comes from the TMS sandbox.
+
+## Feature status
+
+| Feature | Status | Limits |
+|---|---|---|
+| M1 Discovery note | Done | |
+| M2 TMS integration | Done | |
+| M3 Conversation agent | Done | A web chat in WhatsApp's style, not WhatsApp itself |
+| M4 Write-back and timeline | Done | The TMS can't change a booked slot, so those requests go to a person |
+| M5 Ops console | Done | One shared desk password |
+| M6 Safety | Done | |
+| G1 Eval and cost per rescue | Done | 300 of 300 with rules alone. The rules were written with these samples in view, so this shows coverage, not accuracy on new customers. Message and call prices are assumed |
+| G2 Settings per brand | Done | |
+| Bonus: voice call to customers who don't reply | Done, tried on real calls in English, Hindi and Tamil | On the free calling plan it only rings phones verified in advance. The caller can't interrupt the opening message |
+| Bonus: pincode check | Done | |
+| Bonus: Hindi and Tamil script | Done | |
+| Re-attempt success, RTO rate | **Not measured** | The sandbox doesn't say what was delivered |
 
 ## Where each requirement lives
 
@@ -87,10 +111,37 @@ If the TMS stays down for 75 seconds, the reply says the change isn't confirmed 
 | `npm run smoke -- --url https://…` | Plays 10 customers against a running server and checks the TMS after each |
 | `npm run typecheck` | Server and web |
 
+## AI usage log
+
+**To build it.** An AI coding assistant wrote most of the code, tests and documents here. I set the goals and limits, chose what to build and what to drop, set up the accounts and hosting, tested the live site and the phone calls, and decided what went live.
+
+| Stage | What the AI did | What I did |
+|---|---|---|
+| Discovery | Read the brief and the data, and probed the TMS sandbox | Set the scope and the rule that running it must cost nothing |
+| Build | Wrote the code, tests and documents | Directed each step and approved each release |
+| AI provider | Set up free models with a fallback | Asked for a free one |
+| Voice calls | First built on a provider without confirming its Hindi and Tamil support | Questioned that choice and moved it to Bolna |
+| Testing | Automated tests, and simulated customers against the live site | Two written test rounds on the live site, partly scripted, and real phone calls |
+
+Mistakes in the AI's work that testing caught, all fixed:
+
+- "I'm not sure" booked a delivery, because it contains "sure".
+- A customer who said "nobody came" was offered a return.
+- Replying AGENT, as our own message suggested, did not reach a person.
+- The desk could book a slot that had already passed.
+
+**Inside the product.** AI never writes a message to a customer.
+
+| Tool | Used for | What it sees |
+|---|---|---|
+| `gpt-oss-120b` and `gpt-oss-20b` on Groq | Labelling a message when our rules are unsure | Masked text. Never a message with an address in it |
+| Gemini (optional, off without a key) | The same, if Groq is unavailable | The same |
+| Sarvam, through Bolna | Turning speech into text and back on calls | Everything said on the call |
+
 ## Read more
 
 - [Discovery note](docs/discovery.md): users, metrics, scope, risks
-- [Architecture](docs/architecture.md): how it works and why
+- [Architecture](ARCHITECTURE.md): how it works and why
 - [TMS behaviour](docs/tms-contract.md): what we found by probing
 - [Runbook](docs/runbook.md): deploy and operate
 - [Manual test guide](docs/manual-test.md)
