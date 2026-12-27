@@ -1,4 +1,4 @@
-import { detectIntents } from '../nlu/rules.js';
+import { mentionsMoneyOff } from '../nlu/rules.js';
 
 /**
  * Finds a sentence that offers money off, a refund or free delivery. The agent can't
@@ -12,8 +12,7 @@ const COMFORT = new RegExp(`${L}(?:no (?:problem|worries|issues?|tension)|not a 
 export function offersMoney(text: string): string | null {
   const t = text.replace(/[’‘]/g, "'").replace(COMFORT, ' ');
   for (const part of t.split(/[.!?।\n;]+|\s(?:but|lekin|par|aana|लेकिन|पर|ஆனால்)\s/iu)) {
-    const i = detectIntents(part);
-    if ((i.has('discount') || i.has('refund')) && !REFUSAL.test(part)) return part.trim();
+    if (mentionsMoneyOff(part) && !REFUSAL.test(part)) return part.trim();
   }
   return null;
 }

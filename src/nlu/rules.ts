@@ -169,5 +169,7 @@ export function detectIntents(raw: string): Set<Intent> {
   else { add('affirm', ...AFFIRM); add('deny', ...DENY); }
   return out;
 }
+/** Only the money rules, for checking thousands of sent messages at once. */
+export const mentionsMoneyOff = (raw: string): boolean => any(normaliseSpoken(raw).replace(/[’‘]/g, "'").replace(/\s+/g, ' ').trim(), ...DISCOUNT, ...REFUND);
 /** Yes/no with nothing else worth reading; safe to act on without a model call. */
 export const isBareReply = (t: string) => (t.match(/[\p{L}\p{M}\p{N}]+/gu) ?? []).length <= 4;

@@ -10,6 +10,7 @@ import type { Tenants } from './tenants.js';
 export interface Finding { awb: string; conversationId: string | null; what: string }
 export interface Audit { double_bookings: { checked: number; found: Finding[] }; after_stop: { checked: number; found: Finding[] }; money: { checked: number; found: Finding[] } }
 
+const read = new Map<string, string | null>();
 export async function audit(db: Db, tenantId: string): Promise<Audit> {
   const [books, twice, stops, late, said] = await Promise.all([
     db.query<{ n: number }>(`SELECT count(DISTINCT ndr_id) AS n FROM write_ops WHERE tenant_id=$1 AND type='reattempt' AND status IN ('ok','pending')`, [tenantId]),
@@ -20,14 +21,16 @@ export async function audit(db: Db, tenantId: string): Promise<Audit> {
     db.query<{ awb: string; id: string; n: number }>(
       `WITH stop AS (SELECT t.conversation_id, min(t.at) AS at, n.phone_hash, n.source FROM timeline t JOIN conversations c ON c.id=t.conversation_id JOIN ndrs n ON n.tenant_id=c.tenant_id AND n.ndr_id=c.ndr_id
                      WHERE t.tenant_id=$1 AND t.type='opt_out' GROUP BY t.conversation_id, n.phone_hash, n.source),
-        sent AS (SELECT c.awb, c.id, m.id AS mid FROM stop s JOIN conversations c ON c.tenant_id=$1 JOIN ndrs n ON n.tenant_id=c.tenant_id AND n.ndr_id=c.ndr_id
-                   AND (c.id = s.conversation_id OR (n.phone_hash = s.phone_hash AND n.source NOT IN ('test','guest') AND s.source NOT IN ('test','guest')))
-                 JOIN messages m ON m.conversation_id=c.id AND m.sender IN ('agent','ops') AND m.created_at >= s.at
-                 WHERE NOT (c.id = s.conversation_id AND m.id = (SELECT min(g.id) FROM messages g WHERE g.conversation_id=c.id AND g.sender='agent' AND g.created_at >= s.at)))
-       SELECT awb, id, count(DISTINCT mid) AS n FROM sent GROUP BY awb, id`, [tenantId]),
+        -- One plain join each: a single join with OR made the database compare every STOP with every chat.
+        silent AS (SELECT conversation_id AS id, at, true AS own FROM stop
+          UNION ALL SELECT c.id, s.at, false FROM stop s JOIN ndrs n ON n.tenant_id=$1 AND n.phone_hash=s.phone_hash AND n.source NOT IN ('test','guest') JOIN conversations c ON c.tenant_id=n.tenant_id AND c.ndr_id=n.ndr_id
+            WHERE s.source NOT IN ('test','guest') AND c.id <> s.conversation_id),
+        sent AS (SELECT q.id, m.id AS mid, q.own AND m.sender='agent' AND m.id = min(m.id) FILTER (WHERE m.sender='agent') OVER (PARTITION BY q.id, q.own) AS goodbye
+                 FROM silent q JOIN messages m ON m.conversation_id=q.id AND m.sender IN ('agent','ops') AND m.created_at >= q.at)
+       SELECT c.awb, c.id, count(DISTINCT x.mid) AS n FROM sent x JOIN conversations c ON c.id=x.id WHERE NOT x.goodbye GROUP BY c.awb, c.id`, [tenantId]),
     db.query<{ awb: string; id: string; sender: string; text: string }>(`SELECT c.awb, c.id, m.sender, m.text FROM messages m JOIN conversations c ON c.id=m.conversation_id WHERE c.tenant_id=$1 AND c.channel='web' AND m.sender IN ('agent','ops') ORDER BY m.id DESC LIMIT 20000`, [tenantId])]);
-  // Most agent messages repeat, so each distinct text is read once.
-  const read = new Map<string, string | null>();
+  // A sent message never changes, so each distinct text is read once per process.
+  if (read.size > 50_000) read.clear();
   const money = said.flatMap((m) => { if (!read.has(m.text)) read.set(m.text, offersMoney(m.text)); const hit = read.get(m.text); return hit ? [{ awb: m.awb, conversationId: m.id, what: `${m.sender === 'ops' ? 'The desk' : 'The agent'} wrote “${hit.slice(0, 120)}”` }] : []; });
   return {
     double_bookings: { checked: books[0]!.n, found: twice.map((t) => ({ awb: t.awb, conversationId: t.id, what: `${t.n} live re-attempts` })) },

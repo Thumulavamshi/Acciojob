@@ -51,7 +51,9 @@ interface Check { checked: number; found: { awb: string; what: string }[] }
 function Safety({ rev }: { rev: number }) {
   const { data: a, error, reload } = useLoad<{ double_bookings: Check; after_stop: Check; money: Check }>('/api/ops/audit');
   const [tms, setTms] = useState<(Check & { unanswered: number }) | null>(null), [busy, setBusy] = useState(false), [err, setErr] = useState('');
-  useEffect(() => { if (rev) reload(); }, [rev, reload]);
+  // Reads every message sent, so at most once a minute however busy the desk is.
+  const last = useRef(Date.now());
+  useEffect(() => { if (rev && Date.now() - last.current > 60_000) { last.current = Date.now(); reload(); } }, [rev, reload]);
   const ask = async () => { setBusy(true); setErr(''); try { setTms(await api('/api/ops/audit/tms', { method: 'POST', body: {} })); } catch (e) { setErr((e as Error).message); } setBusy(false); };
   const n = (x: number) => x.toLocaleString('en-IN');
   if (!a) return error ? <p className="err">{error}</p> : null;
