@@ -113,22 +113,32 @@ If the TMS stays down for 75 seconds, the reply says the change isn't confirmed 
 
 ## AI usage log
 
-**To build it.** An AI coding assistant wrote most of the code, tests and documents here. I set the goals and limits, chose what to build and what to drop, set up the accounts and hosting, tested the live site and the phone calls, and decided what went live.
+**How this was built.** I worked with Claude Code throughout. We worked out what to build and how it should behave together: I set the direction and the limits, it proposed designs, and I questioned, changed or approved them. Claude Code then wrote the code, the automated tests and the documents. I did the manual testing, on the live site and on real phone calls, and I decided what went live.
 
-| Stage | What the AI did | What I did |
+| Stage | What I did | What Claude Code did |
 |---|---|---|
-| Discovery | Read the brief and the data, and probed the TMS sandbox | Set the scope and the rule that running it must cost nothing |
-| Build | Wrote the code, tests and documents | Directed each step and approved each release |
-| AI provider | Set up free models with a fallback | Asked for a free one |
-| Voice calls | First built on a provider without confirming its Hindi and Tamil support | Questioned that choice and moved it to Bolna |
-| Testing | Automated tests, and simulated customers against the live site | Two written test rounds on the live site, partly scripted, and real phone calls |
+| Planning | Set the goals and the limits: cover every requirement in depth, spend nothing to run it, keep a working version to fall back on | Read the brief and the data, probed the TMS, proposed the design |
+| AI provider | Asked for a free AI service instead of a paid one | Set up Groq, with a fallback when its free quota runs out |
+| Voice calls | Challenged the first choice because its Hindi and Tamil support wasn't confirmed, compared the options, and chose Bolna after a test call on my own phone | Built the calls so our own rules choose every word |
+| Going beyond the brief | Pushed for more than the listed requirements, on a separate branch, and decided to keep it | Suggested and built the lab, **What happened?** and Friday's note |
+| Manual testing | Two written test rounds on the live site, partly scripted, covering 40 steps, then real calls in English, Hindi and Tamil | Wrote the test guide and fixed what I found |
+| Automated testing | Asked for proof on the live site, not only locally | Wrote over 500 tests and played simulated customers against the live site |
+| Release | Set up Render, Groq and Bolna, decided what went live, and chose guest access so reviewers aren't stopped by a password | Prepared each release and checked it once it was live |
 
-Mistakes in the AI's work that testing caught, all fixed:
+**What my testing found**, all fixed:
+
+- Replying AGENT, as our own message suggested, didn't reach a person.
+- The desk could book a time that had already passed.
+- The simulated call accepted an address, which a real call must not.
+- The chat didn't show what was really said on a call.
+- On a real call, "nothing, actually" lost the agreed slot, and "No, I told you right" led to an offer to return the parcel.
+- The opening of a call was too long, and nobody can interrupt it.
+
+**What Claude Code's testing found**, all fixed:
 
 - "I'm not sure" booked a delivery, because it contains "sure".
+- The AI model moved a day that our rules had read correctly.
 - A customer who said "nobody came" was offered a return.
-- Replying AGENT, as our own message suggested, did not reach a person.
-- The desk could book a slot that had already passed.
 
 **Inside the product.** AI never writes a message to a customer.
 
@@ -145,6 +155,5 @@ Mistakes in the AI's work that testing caught, all fixed:
 - [TMS behaviour](docs/tms-contract.md): what we found by probing
 - [Runbook](docs/runbook.md): deploy and operate
 - [Manual test guide](docs/manual-test.md)
-- [Walkthrough notes](docs/walkthrough.md)
 
 Pincode data: India Post, via the `india-pincode` package (MIT).
