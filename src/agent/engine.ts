@@ -47,6 +47,8 @@ export function openConversation(c: CaseContext, lang: Lang): TurnResult {
 export function reminderText(c: CaseContext, s: ConvState, today: string, hour: number): string {
   return new Turn(structuredClone(s), c, { today, hour } as AgentPorts).reminder();
 }
+/** Whatever the customer has still to answer. */
+export const openQuestion = (c: CaseContext, s: ConvState, today: string, hour: number): string => new Turn(structuredClone(s), c, { today, hour } as AgentPorts).question();
 /** What a customer is told once a write they or the desk asked for is in the TMS. */
 export const doneMessage = (c: CaseContext, s: ConvState, op: WriteOp, paymentLink?: string): string => new Turn(structuredClone(s), c, {} as AgentPorts).doneText(op, paymentLink);
 /** A write the customer was told was pending has settled: what to say, and what to ask next. */

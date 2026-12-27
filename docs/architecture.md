@@ -68,6 +68,7 @@ Bolna normally runs a conversation with a language model. Here, its "custom LLM"
 
 - **Who is speaking:** each request needs a shared key and a signed token for one call, valid for 30 minutes. The token is only read from our own system prompt, never from what the caller says.
 - **Repeated turns:** Bolna re-sends a turn when the caller talks over it. The same turn with the same words gets the same answer and does nothing twice.
+- **Interrupting:** Bolna never lets a caller cut into the first message, so ours is short and says how to stop near the start. After that, "stop" cuts in at once.
 - **Slow TMS:** after 1.5 seconds the caller hears "One moment, please".
 - **Speech-to-text:** English words in Hindi or Tamil script ("टुमॉरो इवनिंग") are mapped to forms the rules know (`src/nlu/spoken.ts`).
 - **Hanging up:** Bolna can ask an AI model whether the call is over. In its public code that model is OpenAI's, which would share the transcript with one more company, so we use a silence timer instead.
