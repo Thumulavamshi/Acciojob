@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { mayHoldAddress } from '../agent/address.js';
-import { openConversation, reminderText } from '../agent/engine.js';
+import { openQuestion } from '../agent/engine.js';
 import type { Config } from '../config.js';
 import type { ConvRow, Conversations, NdrRow } from '../core/conversations.js';
 import { Conflict } from '../core/conversations.js';
@@ -12,7 +12,7 @@ import { safeEqual, type Secrets } from '../lib/crypto.js';
 import { stableHash } from '../lib/ids.js';
 import { logger } from '../lib/logger.js';
 import { Bolna, BolnaError, modelName, type Spoken } from '../voice/bolna.js';
-import { isFiller, LINES, needsAddress, safeToSay, speakable, spokenLang } from '../voice/speech.js';
+import { FIRST, greeting, isFiller, LINES, needsAddress, safeToSay, speakable, spokenLang } from '../voice/speech.js';
 
 /**
  * Outbound calls for customers who don't reply on chat. What they say goes
@@ -52,10 +52,9 @@ export class Voice {
 
   private async opening(conv: ConvRow, ndr: NdrRow, l: Spoken): Promise<string> {
     const c = await this.d.convs.caseFor(ndr), now = this.d.clock.now(), state = { ...conv.state, lang: l };
-    if (needsAddress(state)) return `${LINES.intro[l]} ${speakable(openConversation({ ...c, reason: 'CUSTOMER_NOT_REACHABLE' }, l).replies[0]!.split('\n')[0]!, l).split(/(?<=[.।])\s/)[0]} ${LINES.address[l]}`;
-    // A first call opens like a first message. After that, pick up from the open question.
-    const text = conv.last_customer_at ? reminderText(c, state, istDate(now), istHour(now)) : openConversation(c, l).replies[0]!;
-    return safeToSay(`${LINES.intro[l]} ${speakable(text, l)}`, l, ndr);
+    // A first call says why we came. After that, pick up from the open question.
+    const ask = needsAddress(state) ? LINES.address[l] : conv.last_customer_at ? speakable(openQuestion(c, state, istDate(now), istHour(now)), l) : FIRST[c.reason][l];
+    return safeToSay(`${greeting(c, l)} ${ask}`, l, ndr);
   }
 
   async place(conv: ConvRow, actor: 'ops' | 'agent'): Promise<void> {

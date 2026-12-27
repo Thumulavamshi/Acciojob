@@ -26,7 +26,7 @@ const agentBody = (l: Spoken, model: string, base: string, statusUrl: string) =>
         synthesizer: { provider: 'sarvam', stream: true, buffer_size: 100, provider_config: { model: 'bulbul:v3', voice: 'Priya', voice_id: 'priya', language: l } },
         input: { provider: 'plivo', format: 'wav' }, output: { provider: 'plivo', format: 'wav' },
       },
-      task_config: { hangup_after_silence: 12, call_terminate: 240, hangup_after_LLMCall: false, check_if_user_online: false, use_fillers: false, backchanneling: false, ambient_noise: false, voicemail: false, number_of_words_for_interruption: 2 },
+      task_config: { hangup_after_silence: 12, call_terminate: 240, hangup_after_LLMCall: false, check_if_user_online: false, use_fillers: false, backchanneling: false, ambient_noise: false, voicemail: false, number_of_words_for_interruption: 1 },
     }],
   },
   agent_prompts: { task_1: { system_prompt: 'Replies come from the NDR Rescue server. call_token={{call_token}}' } },

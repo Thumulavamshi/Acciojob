@@ -84,6 +84,14 @@ describe('placing a call', () => {
   });
 });
 
+describe('the first thing said on a call', () => {
+  // Bolna lets nobody interrupt it, so a caller who wants to say stop has to sit through all of it.
+  it.each(['CUSTOMER_NOT_REACHABLE', 'FUTURE_DELIVERY_REQUESTED', 'COD_NOT_READY', 'CUSTOMER_REFUSED'])('is short, says it is automated and how to stop, and ends on one question: %s', async (reason) => {
+    for (const lang of ['en', 'hi', 'ta']) { const { id } = await open(lang, reason); await ring(id); const o = onCall().opening; expect(o.split(/\s+/).length, o).toBeLessThanOrEqual(45); expect(o).toMatch(/automated|ऑटोमेटेड|தானியங்கி/); expect(o).toMatch(/stop|स्टॉप|ஸ்டாப்/); expect(o.endsWith('?')).toBe(true); expect(o.match(/\?/g)).toHaveLength(1); await db.exec('TRUNCATE ndrs CASCADE'); await db.exec('DELETE FROM timeline'); }
+  });
+  it('picks up the open question when they have already replied', async () => { const { id } = await open(); await app.convs.receive(id, 'tomorrow evening'); await ring(id); expect(onCall().opening).toMatch(/automated call.*Let me confirm: Delivery on .*evening/); });
+});
+
 describe('talking on a call', () => {
   it.each([['en', 'Tomorrow evening.', 'Yes, please.', /Goodbye/], ['hi', 'टुमॉरो इवनिंग भेज दो', 'हां जी', /नमस्ते/], ['hinglish', 'कल शाम को', 'यस', /नमस्ते/], ['ta', 'நாளைக்கு சாயங்காலம்', 'ஆமா சரி', /வணக்கம்/]])('books once in %s, only after a yes', async (lang, when, yes, bye) => {
     const { n, id } = await open(lang); await ring(id); const c = onCall();
