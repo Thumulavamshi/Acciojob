@@ -25,11 +25,14 @@
    - `GEMINI_API_KEY`: optional backup. On Google's free tier, reviewers may read what is sent.
 5. When the deploy finishes, open the service's address and sign in. The TMS webhook registers itself.
 
-**Free plan limits.** The service sleeps after 15 minutes without visitors and takes about a minute to wake. While it sleeps, polling, reminders and calls stop. The free database is deleted 30 days after it is created. To keep the site awake:
+**Free plan limits.** The service sleeps after 15 minutes without visitors and takes about a minute to wake. While it sleeps, polling, reminders and calls stop. So the app opens its own `/healthz` every 5 minutes, which counts as a visit (`KEEP_AWAKE_MIN`, 0 turns it off). In Render's **Logs**, search for `healthz` to see each one. The free database is deleted 30 days after it is created.
+
+The pinger can't wake a service that is already asleep, for example after a crash. For more certainty:
 
 | Choice | Cost | Result |
 |---|---|---|
-| An uptime monitor that opens `/healthz` every 10 minutes | Free | Stays awake. The free plan's 750 hours a month cover one service all month. Render may still restart it |
+| Only the built-in pinger | Free | Stays awake. The free plan's 750 hours a month cover one service all month, but not two |
+| An outside monitor such as UptimeRobot on `/healthz` as well | Free | Also wakes it if it ever falls asleep, and emails you |
 | Paid web service | About $7 a month | Never sleeps |
 | Paid database as well | About $6 a month more | Not deleted after 30 days |
 

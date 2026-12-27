@@ -14,6 +14,7 @@ import { Worker } from './core/sync.js';
 import { Tenants } from './core/tenants.js';
 import { systemClock, type Clock } from './lib/clock.js';
 import { safeEqual, Secrets } from './lib/crypto.js';
+import { PINGER } from './lib/keepAwake.js';
 import { logger } from './lib/logger.js';
 import type { LlmClient } from './llm/client.js';
 import { TmsError } from './tms/client.js';
@@ -56,7 +57,7 @@ export async function buildApp({ cfg, db, llm, clock = systemClock, tmsOverrides
   http.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_r, body, done) => done(null, Object.fromEntries(new URLSearchParams(body as string))));
 
   // ── health ──
-  http.get('/healthz', async () => ({ ok: true }));
+  http.get('/healthz', async (req) => { logger.info({ by: req.headers['user-agent'] === PINGER ? 'pinger' : 'visitor' }, 'GET /healthz'); return { ok: true }; });
   http.get('/readyz', async (_r, reply) => { try { await db.query('SELECT 1'); return { ok: true }; } catch { return reply.code(503).send({ ok: false }); } });
 
   // ── test hooks ──
