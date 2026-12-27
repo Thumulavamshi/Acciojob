@@ -40,6 +40,9 @@ const Env = z.object({
   /** Public https URL of this service; enables the TMS webhook and voice calls. */
   PUBLIC_BASE_URL: z.string().url().optional(),
 
+  /** Opens our own public address this often so a free host doesn't put us to sleep. 0 turns it off. Production only. */
+  KEEP_AWAKE_MIN: int(5),
+
   /** auto: open a chat for each new NDR. manual: only when the desk clicks. */
   OUTREACH_MODE: z.enum(['auto', 'manual']).default('auto'),
   OUTREACH_PER_MIN: int(20),
