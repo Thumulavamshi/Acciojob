@@ -26,7 +26,7 @@ export interface VoiceDeps { cfg: Config; convs: Conversations; db: Db; secrets:
 
 export const voiceReady = (c: Config) => !!(c.BOLNA_API_KEY && c.PUBLIC_BASE_URL && (c.VOICE_TEST_NUMBER || (c.VOICE_CALL_CUSTOMERS && c.BOLNA_FROM)));
 /** Which silent customers are called without anyone clicking. With a test number, only shipments made with "Test NDR". */
-export const autoCalls = (c: Config, source: string) => voiceReady(c) && (c.VOICE_TEST_NUMBER ? source === 'test' : c.VOICE_CALL_CUSTOMERS);
+export const autoCalls = (c: Config, source: string) => voiceReady(c) && (c.VOICE_TEST_NUMBER ? source === 'test' : c.VOICE_CALL_CUSTOMERS && source !== 'guest');
 
 const TOKEN_TTL_MS = 30 * 60_000;
 const e164 = (s: string) => { const d = s.replace(/\D/g, ''); return `+${d.length === 10 ? `91${d}` : d}`; };

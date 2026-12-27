@@ -21,7 +21,7 @@ export async function audit(db: Db, tenantId: string): Promise<Audit> {
       `WITH stop AS (SELECT t.conversation_id, min(t.at) AS at, n.phone_hash, n.source FROM timeline t JOIN conversations c ON c.id=t.conversation_id JOIN ndrs n ON n.tenant_id=c.tenant_id AND n.ndr_id=c.ndr_id
                      WHERE t.tenant_id=$1 AND t.type='opt_out' GROUP BY t.conversation_id, n.phone_hash, n.source),
         sent AS (SELECT c.awb, c.id, m.id AS mid FROM stop s JOIN conversations c ON c.tenant_id=$1 JOIN ndrs n ON n.tenant_id=c.tenant_id AND n.ndr_id=c.ndr_id
-                   AND (c.id = s.conversation_id OR (n.phone_hash = s.phone_hash AND n.source <> 'test' AND s.source <> 'test'))
+                   AND (c.id = s.conversation_id OR (n.phone_hash = s.phone_hash AND n.source NOT IN ('test','guest') AND s.source NOT IN ('test','guest')))
                  JOIN messages m ON m.conversation_id=c.id AND m.sender IN ('agent','ops') AND m.created_at >= s.at
                  WHERE NOT (c.id = s.conversation_id AND m.id = (SELECT min(g.id) FROM messages g WHERE g.conversation_id=c.id AND g.sender='agent' AND g.created_at >= s.at)))
        SELECT awb, id, count(DISTINCT mid) AS n FROM sent GROUP BY awb, id`, [tenantId]),

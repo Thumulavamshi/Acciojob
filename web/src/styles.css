@@ -52,3 +52,4 @@ dialog{border:1px solid var(--line2);border-radius:14px;background:var(--card);c
 .safety{margin-top:12px}.zeros{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-top:10px}.zeros strong{font-size:28px;font-weight:600;line-height:1.2}.zeros .muted{font-size:13px}.safety>p{margin-top:10px}
 .why-dlg textarea{margin-top:10px}.why-dlg{width:min(680px,94vw);max-height:90dvh}.why-dlg>.row{margin-top:14px}.why-dlg textarea{width:100%;resize:vertical}.verdict{font-size:16px;font-weight:600;margin:10px 0}.chain li{display:grid;grid-template-columns:128px minmax(0,1fr) 20px;gap:10px;padding:7px 0;border-top:1px solid var(--line)}.chain span{color:var(--mute)}.chain p{overflow-wrap:anywhere}
 @media (max-width:520px){.chain li{grid-template-columns:minmax(0,1fr) 20px}.chain span{grid-column:1/-1}}
+fieldset{border:0;margin:0;padding:0;min-width:0}

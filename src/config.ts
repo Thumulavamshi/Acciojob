@@ -33,6 +33,8 @@ const Env = z.object({
   /** Public demo at /lab: a simulated TMS and its own tables, never the pilot's data. */
   LAB_ENABLED: bool(true),
   OPS_PASSWORD: z.string().optional(),
+  /** Lets people look around the console without the password. For demos on the sandbox only: never with real customers. */
+  GUEST_ACCESS: bool(false),
   /** Encrypts TMS keys at rest and signs sessions. Required in production. */
   APP_SECRET: z.string().min(16).optional(),
   /** Public https URL of this service; enables the TMS webhook and voice calls. */

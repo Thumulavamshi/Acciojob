@@ -25,7 +25,15 @@
    - `GEMINI_API_KEY`: optional backup. On Google's free tier, reviewers may read what is sent.
 5. When the deploy finishes, open the service's address and sign in. The TMS webhook registers itself.
 
-**Free plan limits.** The service sleeps after 15 minutes without visitors and takes about a minute to wake. While it sleeps, polling and reminders stop. The free database expires 30 days after it is created. Before grading, either switch the web service to a paid plan or have an uptime monitor open `/healthz` every 10 minutes.
+**Free plan limits.** The service sleeps after 15 minutes without visitors and takes about a minute to wake. While it sleeps, polling, reminders and calls stop. The free database is deleted 30 days after it is created. To keep the site awake:
+
+| Choice | Cost | Result |
+|---|---|---|
+| An uptime monitor that opens `/healthz` every 10 minutes | Free | Stays awake. The free plan's 750 hours a month cover one service all month. Render may still restart it |
+| Paid web service | About $7 a month | Never sleeps |
+| Paid database as well | About $6 a month more | Not deleted after 30 days |
+
+**Letting reviewers in.** `GUEST_ACCESS=true` adds **Look around as a guest** to the sign-in page. Guests see the whole console and can create and take over chats. They can't ring a phone or change settings, and a guest's test never triggers a call. This is for the sandbox only: remove it before real customers.
 
 **Is the AI working?** Send a vague message such as "whenever I'm back from office". On the Metrics page, "AI, messages read" should go up. If it stays at 0, look for "llm" in Render's logs.
 

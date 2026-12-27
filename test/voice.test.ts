@@ -173,6 +173,13 @@ describe('customers who never reply', () => {
     await after(3.1); expect(sent.filter((s) => s.url === '/call').map((s) => s.body.recipient_phone_number)).toEqual([PHONE]); expect((await conv(id)).status).toBe('active');
     await after(31, 60); expect(sent.filter((s) => s.url === '/call')).toHaveLength(1); expect((await conv(id)).status).toBe('needs_ops');
   });
+  it('made before 8 am, it says when it will act, then acts in the morning', async () => {
+    offset = -5 * H; const id = await testNdr(), next = async () => (await app.http.inject({ url: `/api/ops/conversations/${id}` })).json().next, hour = (t: string) => new Date(Date.parse(t) + 19800_000).toISOString().slice(11, 16); // 7 am
+    expect((await next()).what).toBe('reminder'); expect(hour((await next()).at)).toBe('08:00'); await after(10, 40); expect((await conv(id)).reminded_at).toBe(null); await after(11); expect((await conv(id)).reminded_at).toBeTruthy(); expect((await next()).what).toBe('call'); await after(3.1); expect(sent.some((s) => s.url === '/call')).toBe(true); expect((await next()).what).toBe('desk');
+  });
+  it('reminded just before 9 pm, the call waits for the morning instead of being skipped', async () => {
+    offset = 8 * H + 55 * M; const id = await testNdr(); await after(3.1); expect((await conv(id)).reminded_at).toBeTruthy(); await after(3.1, 60); expect(sent).toEqual([]); expect((await conv(id)).status).toBe('active'); await after(10 * 60); expect(sent.filter((s) => s.url === '/call')).toHaveLength(1);
+  });
   it('replying on chat cancels the call', async () => { const id = await testNdr(); await app.convs.receive(id, 'tomorrow'); await after(4, 4, 300, 300); expect(sent).toEqual([]); });
   it('sandbox customers never cause a call by themselves, unless real calls are on', async () => {
     const quiet = async () => { sent = []; const { id } = await open(); for (const h of [3, 5]) { offset += h * H; await app.convs.nudgeDue(); } offset = 0; return { id, calls: sent.filter((s) => s.url === '/call').length }; };

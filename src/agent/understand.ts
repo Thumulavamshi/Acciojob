@@ -132,6 +132,8 @@ export async function understand({ text, state, today, pii, llm }: UnderstandInp
   const merged = new Set<Intent>(v.intents);
   // The rules stay authoritative where a miss is a legal or money problem.
   for (const hard of ['opt_out', 'discount', 'refund', 'attempt_disputed', 'complaint', 'will_reply'] as Intent[]) if (intents.has(hard)) merged.add(hard);
+  // Asked "is this correct?", a customer said "nothing, actually". The model called it a no, and a good slot was lost.
+  if (state.asked === 'confirm' && merged.has('deny') && !intents.has('deny') && out.consent.doubt !== 'change') merged.delete('deny');
   // "I wasn't home" agrees with the courier; only "nobody came" disputes it.
   if (merged.has('attempt_disputed') && !intents.has('attempt_disputed') && NOT_HOME.test(text)) merged.delete('attempt_disputed');
   // "No one called me" is not a no.

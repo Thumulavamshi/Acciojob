@@ -168,3 +168,20 @@ describe('booking from the desk', () => {
     expect(m).toMatchObject({ sender: 'ops' }); expect(m.text).toMatch(/Delivery is booked for Tuesday .*evening/); expect(tms.events(d.n.awb, 'REATTEMPT_SCHEDULED')).toHaveLength(1);
   });
 });
+
+describe('guests', () => {
+  const enter = async (env: Record<string, string> = {}) => { await app.http.close(); await make({ OPS_PASSWORD: 'secret-pass', GUEST_ACCESS: 'true', PUBLIC_BASE_URL: 'https://x.example', BOLNA_API_KEY: 'k', VOICE_TEST_NUMBER: '+919000000001', ...env }); const r = await app.http.inject({ method: 'POST', url: '/api/ops/guest', payload: {} }); return { status: r.statusCode, cookie: String(r.headers['set-cookie'] ?? '').split(';')[0]! }; };
+  it('is off unless switched on, and never without a password set', async () => { expect((await enter({ GUEST_ACCESS: 'false' })).status).toBe(404); expect((await get('/api/ops/guest')).body.enabled).toBe(false); expect((await get('/api/ops/metrics')).status).toBe(401); });
+  it('can look around and work a chat, but not ring a phone or change settings', async () => {
+    const { cookie } = await enter(), h = { cookie }; expect((await get('/api/ops/me', h)).body).toMatchObject({ name: 'Guest', guest: true, voice: null }); for (const u of ['metrics', 'conversations', 'brands', 'system']) expect((await get(`/api/ops/${u}`, h)).status).toBe(200);
+    const c = (await post('/api/ops/test-ndr', { reason_code: 'CUSTOMER_NOT_REACHABLE', language: 'en', customer_name: 'Asha' }, h)).body; expect((await post(`/api/ops/conversations/${c.id}/takeover`, {}, h)).status).toBe(200); expect((await post(`/api/ops/conversations/${c.id}/messages`, { text: 'Hello' }, h)).status).toBe(200); expect((await post(`/api/ops/conversations/${c.id}/release`, {}, h)).status).toBe(200);
+    expect((await post(`/api/ops/conversations/${c.id}/call`, {}, h)).status).toBe(403);
+    for (const url of ['/api/ops/outreach', '/api/ops/brands/Plum']) expect((await app.http.inject({ method: 'PUT', url, payload: { mode: 'manual' }, headers: h })).statusCode).toBe(403);
+  });
+  it('a guest’s ignored test never rings the owner’s phone, and tests are limited', async () => {
+    const { cookie } = await enter(), h = { cookie }, b = { reason_code: 'CUSTOMER_NOT_REACHABLE', language: 'en', customer_name: 'asha' }, first = (await post('/api/ops/test-ndr', b, h)).body;
+    for (const x of [3, 8, 14]) { offset = x * H; await app.convs.nudgeDue(); } offset = 0; expect(await db.query(`SELECT 1 FROM timeline WHERE type='voice_call_placed'`)).toHaveLength(0); expect((await get(`/api/chat/${first.chat_token}`)).body.messages[0].text).toMatch(/^Hi Asha,/);
+    for (let i = 0; i < 9; i++) expect((await post('/api/ops/test-ndr', b, h)).status).toBe(200); expect((await post('/api/ops/test-ndr', b, h)).status).toBe(409);
+  });
+  it('a forged guest or staff cookie is refused', async () => { await enter(); expect((await get('/api/ops/me', { cookie: `ndr_ops=${encodeURIComponent(`guest:ab|${Date.now() + 9e6}|x`)}` })).status).toBe(401); });
+});

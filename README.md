@@ -10,6 +10,10 @@ Speaks English, Hindi, Hinglish and Tamil, in either script.
 
 **[Open the lab](https://ndr-rescue-0yee.onrender.com/lab)**: no sign-in. Chat as the customer, make the TMS lose a response just before you say "yes", and watch the booking still happen exactly once. Then book 100 deliveries against a plain retry and compare. The free server sleeps, so the first load can take a minute.
 
+## Open the ops console
+
+**[Open the site](https://ndr-rescue-0yee.onrender.com)** and click **Look around as a guest**. No password needed. Create a **Test NDR**, open **Customer's chat** beside it, and take over the conversation. Guests can't ring a phone or change settings. All data is from the TMS sandbox.
+
 ## Where each requirement lives
 
 | Requirement | Code | Proof |
@@ -77,7 +81,7 @@ If the TMS stays down for 75 seconds, the reply says the change isn't confirmed 
 
 | Command | What it does |
 |---|---|
-| `npm test` | Over 480 tests, including responses lost after a successful write |
+| `npm test` | Over 500 tests, including responses lost after a successful write |
 | `npm run eval` | Scores the 300 sample conversations ([report](docs/eval-report.md)) |
 | `npm run eval -- --llm` | The same with the model on. Needs `GROQ_API_KEY` or `GEMINI_API_KEY` |
 | `npm run smoke -- --url https://…` | Plays 10 customers against a running server and checks the TMS after each |

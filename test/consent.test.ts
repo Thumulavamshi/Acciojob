@@ -54,6 +54,24 @@ describe('the model may add, not overrule', () => {
   });
 });
 
+describe('a slip at the last step', () => {
+  // From a real call. The model read "nothing, actually" as a no, the slot was lost, and "No, I told you right" was heard as a refusal.
+  const call = ['Yes, I want it.', 'uh, tomorrow afternoon.', 'uh, nothing actually.', 'It looks good.'];
+  it('"nothing" and "it looks good" keep the slot, even if the model says no', async () => {
+    const r = await chat(call, { ai: { language: 'en', intents: ['deny'], delivery_date: null, slot: null } }); expect(r.ops).toMatchObject([{ type: 'reattempt', date: '2026-12-29', slot: 'afternoon' }]);
+  });
+  it('after "no", answering "nothing", "it is fine" or "no" brings the summary back, and still needs a yes', async () => {
+    for (const t of ['nothing', 'It looks good.', 'No, I told you right.', 'no']) { const r = await chat(['tomorrow afternoon', 'no', t]); expect(r.ops).toEqual([]); expect(r.state.pending, t).toMatchObject([{ type: 'reattempt', date: '2026-12-29', slot: 'afternoon' }]); }
+    expect((await chat(['tomorrow afternoon', 'no', 'nothing', 'yes'])).ops).toHaveLength(1);
+  });
+  it('a "no" from someone who wants the parcel is never turned into a return', async () => { for (const t of ['Yes, I want it.', 'send it again']) expect((await chat([t, 'No'])).state.pending).toBeNull(); expect((await chat(['No'])).state.pending).toMatchObject([{ type: 'rto' }]); });
+  it.each(['no changes', 'nothing to change', 'kuch change nahi karna', 'कुछ नहीं बदलना'])('"%s" is a yes', async (t) => { expect((await chat(['tomorrow evening', t])).ops).toHaveLength(1); });
+  it('four turns that settle nothing go to a person', async () => {
+    const r = await chat(['நல்லை மல்லை', 'ஆமா', 'ஆமா, ஆமா', 'ஆஹா'], { lang: 'ta' }); expect(r.state).toMatchObject({ phase: 'handoff' }); expect((await chat(['ஆமா', 'ஆமா, ஆமா', 'ஆஹா'], { lang: 'ta' })).state.phase).toBe('open');
+    expect((await chat(['ஆமா', 'ஆமா', '28 டிசம்பர்', 'ஆமா', 'ஆமா'], { lang: 'ta', today: '2026-12-27' })).state.phase).toBe('open'); // naming a day is progress
+  });
+});
+
 describe('ways people really say it', () => {
   const D = '2026-12-26'; // a Saturday
   it.each<[string, string]>([['I am out of town till monday, come after that', '2026-12-29'], ['after monday', '2026-12-29'], ['somvar ke baad bhejna', '2026-12-29'], ['day after tomorrow', '2026-12-28'], ['Main bahar hoon, Monday tak wapas aa jaunga. Tuesday ko bhejna', '2026-12-29'], ['I will be back by monday, send it on tuesday', '2026-12-29'], ['My flight lands late on monday so the day after works best, sometime after lunch', '2026-12-29'], ['monday nahi, agle din', '2026-12-29'], ['weds morning pls', '2026-12-30'], ['3 din baad bhejna', '2026-12-29']])('%s', (t, date) => { expect(parseWhen(t, D).date).toBe(date); });
