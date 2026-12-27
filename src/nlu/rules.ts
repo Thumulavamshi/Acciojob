@@ -1,4 +1,4 @@
-import { UNDECIDED } from './consent.js';
+import { NO_CHANGE, UNDECIDED } from './consent.js';
 import { parseWhen } from './datetime.js';
 import { normaliseSpoken } from './spoken.js';
 
@@ -162,6 +162,7 @@ export function detectIntents(raw: string): Set<Intent> {
   add('off_topic', ...OFF_TOPIC); add('greeting', ...GREETING); add('thanks', ...THANKS);
   if (!out.has('cancel') && !out.has('opt_out')) add('wants_it', ...WANTS);
 
+  if (t.replace(NO_CHANGE, '') !== t) { out.add('affirm'); out.delete('no_landmark'); return out; }
   // "sahi nahi hai", "not correct", "that's not right": a no that contains a yes.
   const negYes = w(`(?:sahi|theek|thik|correct|right|ok|okay|सही|ठीक) (?:${NEG_HI}|illa|illai)|not (?:correct|right|ok|okay|fine)|(?:${NEG_HI}|नहीं) (?:sahi|theek|thik|सही|ठीक)|incorrect`).test(t) || /சரி\s*(?:இல்லை|இல்ல|கிடையாது)/u.test(t);
   if (negYes) out.add('deny');

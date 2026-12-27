@@ -59,13 +59,13 @@ export class Conversations {
 
   // ── NDR intake ──
   /** Idempotent: polling and the webhook may both deliver the same event. Returns true the first time. */
-  async upsertNdr(tenantId: string, n: TmsNdr, source: 'poll' | 'webhook' | 'eval' | 'test'): Promise<boolean> {
+  async upsertNdr(tenantId: string, n: TmsNdr, source: 'poll' | 'webhook' | 'eval' | 'test' | 'guest'): Promise<boolean> {
     const phone = n.customer?.phone ?? '';
     const reason = REASONS.includes(n.reason_code as ReasonCode) ? n.reason_code : 'CUSTOMER_NOT_REACHABLE';
     const r = await this.db.query<{ inserted: boolean }>(
       `INSERT INTO ndrs(tenant_id, ndr_id, awb, brand, reason_code, remark, attempt_no, attempted_at, payment_mode, cod_amount, customer_name, phone, phone_hash, preferred_language, line1, landmark, city, pincode, item, tms_status, source)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)
-       ON CONFLICT (tenant_id, ndr_id) DO UPDATE SET last_seen_at = now(), source = CASE WHEN EXCLUDED.source = 'test' THEN 'test' ELSE ndrs.source END, tms_status = CASE WHEN ndrs.tms_status = 'closed' THEN 'closed' ELSE EXCLUDED.tms_status END
+       ON CONFLICT (tenant_id, ndr_id) DO UPDATE SET last_seen_at = now(), source = CASE WHEN EXCLUDED.source IN ('test','guest') THEN EXCLUDED.source ELSE ndrs.source END, tms_status = CASE WHEN ndrs.tms_status = 'closed' THEN 'closed' ELSE EXCLUDED.tms_status END
        RETURNING (xmax = 0) AS inserted`,
       [tenantId, n.ndr_id, n.awb, n.brand ?? '', reason, n.courier_remark ?? '', n.attempt_no ?? 1, n.attempted_at, n.payment_mode ?? 'COD', n.cod_amount ?? 0, n.customer?.name ?? '', phone, stableHash(phone.replace(/\D/g, '').slice(-10)),
         n.customer?.preferred_language ?? null, n.address?.line1 ?? '', n.address?.landmark ?? null, n.address?.city ?? '', n.address?.pincode ?? '', (n.items ?? []).map((i) => ((i.qty ?? 1) > 1 ? `${i.name} x${i.qty}` : (i.name ?? ''))).filter(Boolean).join(', '), n.status ?? 'open', source]);
@@ -90,7 +90,7 @@ export class Conversations {
    * silence every later test.
    */
   private optOutKeys(n: NdrRow, channel: string): string[] {
-    return channel === 'eval' || n.source === 'test' ? [`awb:${n.awb}`] : [`awb:${n.awb}`, `phone:${n.phone_hash}`];
+    return channel === 'eval' || n.source === 'test' || n.source === 'guest' ? [`awb:${n.awb}`] : [`awb:${n.awb}`, `phone:${n.phone_hash}`];
   }
   private async suppressed(q: Queryable, n: NdrRow, channel: string): Promise<boolean> {
     const keys = this.optOutKeys(n, channel);
@@ -125,6 +125,32 @@ export class Conversations {
       if (!blocked) for (const t of opened.replies) replies.push(await this.say(this.db, conv, t, 'agent'));
       return { conv, replies };
     });
+  }
+
+  /**
+   * The webhook can report a Test NDR before the request that made it has finished,
+   * and starts its chat with the usual waits. Bring those forward.
+   */
+  async hurryTest(id: string): Promise<void> {
+    const { conv, ndr } = await this.load(id), at = new Date(this.clock.now().getTime() + this.waitMin(ndr.source, this.cfg.REMINDER_AFTER_MIN) * 60_000);
+    if (conv.status === 'active' && !conv.reminded_at && !conv.last_customer_at) await this.db.query('UPDATE conversations SET next_nudge_at=LEAST(next_nudge_at, $2) WHERE id=$1', [id, at]);
+  }
+  /** The same moment, or the next morning if it falls in the hours when nobody should be disturbed. */
+  private awake(at: Date): Date {
+    const h = istHour(at), late = h >= this.cfg.QUIET_AFTER_HOUR;
+    if (h >= this.cfg.QUIET_BEFORE_HOUR && !late) return at;
+    return new Date(Date.parse(`${istDate(new Date(at.getTime() + (late ? 86_400_000 : 0)))}T00:00:00+05:30`) + this.cfg.QUIET_BEFORE_HOUR * 3600_000);
+  }
+  /** What the agent will do by itself if the customer stays quiet, and when. */
+  async nextStep(id: string): Promise<{ what: 'reminder' | 'call' | 'desk'; at: string } | null> {
+    const { conv, ndr } = await this.load(id);
+    if (conv.status !== 'active' || !conv.next_nudge_at) return null;
+    const called = (await this.db.query(`SELECT 1 FROM timeline WHERE conversation_id=$1 AND type='voice_call_placed'`, [id])).length > 0;
+    const what = !conv.reminded_at ? 'reminder' : this.callSilent?.allowed(ndr.source) && !conv.last_customer_at && !called ? 'call' : 'desk';
+    let at = new Date(Math.max(conv.next_nudge_at.getTime(), this.clock.now().getTime()));
+    // Nothing is sent at night, so it waits for the morning.
+    if (what !== 'desk') at = this.awake(at);
+    return { what, at: at.toISOString() };
   }
 
   // ── inbound customer message ──
@@ -282,14 +308,16 @@ export class Conversations {
   async nudgeDue(limit = 20): Promise<void> {
     const h = istHour(this.clock.now());
     const quiet = h < this.cfg.QUIET_BEFORE_HOUR || h >= this.cfg.QUIET_AFTER_HOUR;
-    const due = await this.db.query<{ id: string; reminded_at: Date | null }>(`SELECT id, reminded_at FROM conversations WHERE status='active' AND next_nudge_at <= $1 ORDER BY next_nudge_at LIMIT $2`, [this.clock.now(), limit]);
+    const due = await this.db.query<{ id: string }>(`SELECT id FROM conversations WHERE status='active' AND next_nudge_at <= $1 AND (reminded_at IS NOT NULL OR NOT $3) ORDER BY next_nudge_at LIMIT $2`, [this.clock.now(), limit, quiet]);
     for (const d of due) {
-      if (!d.reminded_at && quiet) continue;
       await this.mutex.run(d.id, async () => {
         const { conv, ndr } = await this.load(d.id);
         if (conv.status !== 'active' || !conv.next_nudge_at || conv.next_nudge_at > this.clock.now()) return;
         if (conv.reminded_at) {
-          if (this.callSilent?.allowed(ndr.source) && !conv.last_customer_at && !quiet && !(await this.db.query(`SELECT 1 FROM timeline WHERE conversation_id=$1 AND type='voice_call_placed'`, [conv.id])).length) {
+          const call = this.callSilent?.allowed(ndr.source) && !conv.last_customer_at;
+          // Too late to ring anyone now: keep the call for the morning rather than skip it.
+          if (call && quiet && !(await this.db.query(`SELECT 1 FROM timeline WHERE conversation_id=$1 AND type='voice_call_placed'`, [conv.id])).length) { await this.db.query('UPDATE conversations SET next_nudge_at=$2 WHERE id=$1', [conv.id, this.awake(this.clock.now())]); return; }
+          if (this.callSilent && call && !quiet && !(await this.db.query(`SELECT 1 FROM timeline WHERE conversation_id=$1 AND type='voice_call_placed'`, [conv.id])).length) {
             const called = await this.callSilent.place(conv).then(() => true, (e: Error) => { logger.warn({ why: e.message }, 'automatic call failed; the desk gets the chat'); return false; });
             if (called) { await this.db.query('UPDATE conversations SET next_nudge_at=$2 WHERE id=$1', [conv.id, new Date(this.clock.now().getTime() + 30 * 60_000)]); return; }
           }

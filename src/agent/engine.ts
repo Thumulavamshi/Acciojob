@@ -33,7 +33,7 @@ export function openingLanguage(preferred: string | null | undefined, city: stri
   return TN.test(city) ? 'ta' : HINDI_BELT.test(city) ? 'hinglish' : 'en';
 }
 
-const params = (c: CaseContext) => ({ brand: c.brand, item: c.item, amount: String(c.codAmount), name: c.customerName.split(/\s+/)[0] ?? '', mode: c.paymentMode });
+const params = (c: CaseContext) => ({ brand: c.brand, item: c.item, amount: String(c.codAmount), name: (c.customerName.trim().split(/\s+/)[0] ?? '').replace(/^\p{Ll}/u, (x) => x.toUpperCase()), mode: c.paymentMode });
 
 export function openConversation(c: CaseContext, lang: Lang): TurnResult {
   const l = c.brandConfig.languages.includes(lang) ? lang : (c.brandConfig.languages[0] ?? 'en');
@@ -71,9 +71,16 @@ export async function handleMessage(state: ConvState, c: CaseContext, text: stri
   const turn = new Turn(s, c, ports);
   const lang = ports.nativeScript ? NATIVE[u.lang] : u.lang;
   if (c.brandConfig.languages.includes(u.lang) || c.brandConfig.languages.includes(lang)) s.lang = lang;
+  const before = progress(s);
   await turn.run(u);
+  // Four turns in a row that settle nothing: the customer is stuck, whatever they are saying. A person takes over.
+  if ((s.phase === 'open' || s.phase === 'confirming') && !u.intents.has('will_reply') && progress(s) === before) {
+    if ((s.counts.stuck = (s.counts.stuck ?? 0) + 1) > 3) turn.giveUp();
+  } else s.counts.stuck = 0;
   return { state: turn.s, replies: turn.out.filter(Boolean), usage: u.usage, events: [{ type: 'understood', detail: { intents: [...u.intents], date: u.when.date, slot: u.when.part, lang: s.lang, source: u.source } }, ...turn.events] };
 }
+
+const progress = (s: ConvState) => JSON.stringify([s.phase, s.asked, s.draft, s.pending, s.done]);
 
 class Turn {
   out: string[] = [];
@@ -131,6 +138,7 @@ class Turn {
     return o.type === 'reattempt' ? this.t('done_reattempt', { date: fmtDate(o.date, l), slot: fmtSlot(o.slot, l) }) : o.type === 'address' ? this.t('done_address') : o.type === 'prepaid' ? [this.t('done_prepaid'), link].filter(Boolean).join(' ') : o.type === 'rto' ? this.t('done_rto') : '';
   }
   private propose(ops: WriteOp[]) {
+    delete this.s.kept;
     this.s.pending = ops; this.s.phase = 'confirming'; this.s.asked = 'confirm';
     this.note('proposed', { ops: ops.map((o) => o.type) });
     this.reply(this.confirmText(ops));
@@ -139,6 +147,7 @@ class Turn {
     this.s.pending = null; this.s.phase = 'open'; this.s.asked = q;
     this.reply(this.question());
   }
+  giveUp() { this.out = []; this.preface = []; this.handoff('customer and agent are going in circles'); }
   private handoff(reason: string, key: MsgKey = 'handoff', p: Record<string, string> = {}) {
     this.s.pending = null; this.s.asked = null; this.s.handoffReason = reason;
     // "Ended politely" and "No reply" stop being true once a person is asked for. A booking still stands.
@@ -183,7 +192,7 @@ class Turn {
         // "I'm not sure" holds the word "sure". Only a yes with nothing holding it back may write to the TMS.
         const clear = !u.consent.doubt;
         if (insists || (clear && (agreed || (same && (newWhen || newAddr) && !has('deny'))))) { this.takeNote(u, pend); return this.commit(pend); }
-        if (agreed && u.consent.doubt === 'change') { this.note('yes_with_a_change'); s.draft = rto ? {} : { ...(s.draft.addressOk ? { addressOk: true } : {}) }; return this.ask(rto ? 'when' : 'change'); }
+        if (agreed && u.consent.doubt === 'change') { this.note('yes_with_a_change'); if (!rto) s.kept = pend; s.draft = rto ? {} : { ...(s.draft.addressOk ? { addressOk: true } : {}) }; return this.ask(rto ? 'when' : 'change'); }
         if (agreed || (same && (newWhen || newAddr) && !has('deny'))) { this.note('yes_not_clear', { why: u.consent.doubt }); this.reply(this.t('be_sure'), this.question()); return; }
       }
     }
@@ -247,10 +256,11 @@ class Turn {
     if (wantsReturn && !newWhen) {
       if (!this.c.brandConfig.allow.rto) return this.handoff('return requested; brand requires desk approval');
       if (has('not_ordered')) this.preface.push(this.t('not_ordered_soft'));
-      s.draft = {};
+      s.draft = {}; delete s.wants;
       return this.propose([{ type: 'rto', reason: has('not_ordered') ? 'Customer says they did not order this' : 'Customer refused: does not want the order' }]);
     }
 
+    if (newWhen || has('wants_it', 'keep_order', 'family_ordered') || (has('affirm') && !has('deny') && (s.asked === 'when' || s.asked === 'want'))) s.wants = true;
     // ── gather what this message adds ──
     const d = s.draft;
     if (s.pending?.some((o) => o.type === 'rto') && has('deny') && !newWhen && !newAddr && !has('wants_it', 'prepaid')) {
@@ -301,14 +311,23 @@ class Turn {
     }
     if (has('off_topic')) return this.steer('redirect');
     if (u.languageRequested) { this.reply(this.question()); return; }
+    // Asked what to change, they said "nothing", "it's fine" or "no": the summary they had still stands, but ask once more.
+    if (s.asked === 'change' && s.kept && has('deny', 'affirm', 'no_landmark')) {
+      const ops = s.kept, r = ops.find((o) => o.type === 'reattempt'), a = ops.find((o) => o.type === 'address');
+      if (r?.type === 'reattempt') { d.date = r.date; d.slot = r.slot; }
+      if (a?.type === 'address') Object.assign(d, { line1: a.address.line1, landmark: a.address.landmark, noLandmark: !a.address.landmark, pincode: a.address.pincode, city: a.address.city, wantsAddress: true });
+      if (ops.some((o) => o.type === 'prepaid')) d.wantsPrepaid = true;
+      this.preface.push(this.t('be_sure'));
+      return this.propose(ops);
+    }
     if (has('deny')) {
       if (s.phase === 'confirming') {
         const wasRto = s.pending?.some((o) => o.type === 'rto');
-        if (!wasRto) s.draft = { ...(d.addressOk ? { addressOk: true } : {}) };
+        if (!wasRto) { s.kept = s.pending!; s.draft = { ...(d.addressOk ? { addressOk: true } : {}) }; }
         return this.ask(wasRto ? 'when' : 'change');
       }
       // "No" to "do you still want it?" is a soft return: confirm, never assume.
-      if (s.asked === 'want' || (s.asked === 'when' && this.c.reason === 'CUSTOMER_NOT_REACHABLE' && !s.done.length)) {
+      if (s.asked === 'want' || (s.asked === 'when' && this.c.reason === 'CUSTOMER_NOT_REACHABLE' && !s.done.length && !s.wants)) {
         if (!this.c.brandConfig.allow.rto) return this.handoff('return requested; brand requires desk approval');
         return this.propose([{ type: 'rto', reason: 'Customer refused: does not want the order' }]);
       }

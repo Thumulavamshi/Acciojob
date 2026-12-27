@@ -44,3 +44,5 @@ dialog{border:1px solid var(--line2);border-radius:14px;background:var(--card);c
 @media (max-width:1180px){.desk{grid-template-columns:340px minmax(0,1fr)}.desk .side{grid-column:2;border-left:0;border-top:1px solid var(--line);max-height:40vh}.desk{grid-template-rows:minmax(0,1fr) auto}.list{grid-row:1/-1}}
 @media (max-width:760px){.top{flex-wrap:wrap;gap:4px 12px;padding:8px 12px 0}.top nav{order:3;width:100%;min-height:40px}.sys>span:first-child{display:none}.desk{display:flex;flex-direction:column;overflow:auto}.list{flex:1;border:0}.nothing{display:none}.has-sel .list{display:none}.has-sel .conv{flex:none;height:calc(100dvh - 130px)}.desk .side{max-height:none;overflow:visible}.back{display:inline-flex}.conv header{flex-wrap:wrap}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+fieldset{border:0;margin:0;padding:0;min-width:0}

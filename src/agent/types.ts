@@ -49,7 +49,11 @@ export interface ConvState {
   booked?: { date: string; slot: Slot };
   outcome: Outcome | null;
   handoffReason?: string;
-  counts: { unclear: number; abuse: number; promise: number; rejects: number };
+  /** The customer has said they want it, so a later "no" answers our question; it doesn't refuse the parcel. */
+  wants?: boolean;
+  /** The summary they said no to, in case the no was a slip. */
+  kept?: WriteOp[];
+  counts: { unclear: number; abuse: number; promise: number; rejects: number; /** turns in a row that settled nothing */ stuck?: number };
 }
 export const initialState = (lang: Lang): ConvState => ({ phase: 'open', lang, asked: null, draft: {}, pending: null, done: [], outcome: null, counts: { unclear: 0, abuse: 0, promise: 0, rejects: 0 } });
 

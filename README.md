@@ -6,6 +6,10 @@ When a delivery fails, this messages the customer in their own language, agrees 
 
 Speaks English, Hindi, Hinglish and Tamil, in either script.
 
+## Open the ops console
+
+**[Open the site](https://ndr-rescue-0yee.onrender.com)** and click **Look around as a guest**. No password needed. Create a **Test NDR**, open **Customer's chat** beside it, and take over the conversation. Guests can't ring a phone or change settings. All data is from the TMS sandbox.
+
 ## Run it
 
 Needs Node 22. No database to install: it uses an embedded Postgres unless `DATABASE_URL` is set.

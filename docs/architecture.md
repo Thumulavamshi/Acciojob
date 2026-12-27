@@ -56,6 +56,7 @@ There is still a gap of a few hundred milliseconds between that read and the wri
 - `test/privacy.test.ts` captures every prompt from the sample conversations and hard cases, and fails if any of this data appears.
 - Test-hook API keys are encrypted at rest (AES-256-GCM).
 - The console shows only the last four digits of a phone number.
+- Guest access exists so the demo can be reviewed without sharing a password. It is off by default, and what a guest may do is an allow-list, so a new route is closed to them until someone opens it.
 - With calls on, Bolna and its speech provider (Sarvam) receive the phone number called, the first name and order in the opening line, and everything said. Bolna also keeps a transcript, a recording and its own summary of each call. **Get Legal's approval before calling real customers.** We never ask for or read out an address on a call; the caller is sent back to chat.
 - Calls ring a test number unless `VOICE_CALL_CUSTOMERS` is on, because sandbox phone numbers may belong to real people.
 

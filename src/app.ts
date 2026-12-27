@@ -23,6 +23,7 @@ export interface AppDeps { cfg: Config; db: Db; llm?: LlmClient | undefined; clo
 export interface App { http: FastifyInstance; worker: Worker; convs: Conversations; tenants: Tenants; pilotTenant: string | undefined; webhookPath: string }
 
 const MAX_TEXT = 2000;
+const GUEST_MAY = /\/(?:test-ndr|ndrs\/:ndrId\/start|conversations\/:id\/(?:takeover|release|messages|actions)|audit\/tms)$/;
 const TextBody = z.object({ text: z.string().max(MAX_TEXT) });
 
 export async function buildApp({ cfg, db, llm, clock = systemClock, tmsOverrides }: AppDeps): Promise<App> {
@@ -137,19 +138,31 @@ export async function buildApp({ cfg, db, llm, clock = systemClock, tmsOverrides
     reply.header('set-cookie', `${COOKIE}=${encodeURIComponent(`${v}|${secrets.sign(v)}`)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=43200${req.protocol === 'https' ? '; Secure' : ''}`);
     return { name: b.name };
   });
+  // Guests see everything (the console never shows a full phone number) and can work a chat, but can't ring a phone or change settings.
+  const GUEST = 'guest:', guestMade = new Map<string, number[]>();
+  const isGuest = (who: string | undefined) => !!who?.startsWith(GUEST);
+  http.get('/api/ops/guest', async () => ({ enabled: cfg.GUEST_ACCESS && !!cfg.OPS_PASSWORD }));
+  http.post('/api/ops/guest', async (req, reply) => {
+    if (!cfg.GUEST_ACCESS || !cfg.OPS_PASSWORD) throw new NotFound('Guest access is off');
+    const v = `${GUEST}${Math.random().toString(36).slice(2, 6)}|${Date.now() + 12 * 3600_000}`;
+    reply.header('set-cookie', `${COOKIE}=${encodeURIComponent(`${v}|${secrets.sign(v)}`)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=43200${req.protocol === 'https' ? '; Secure' : ''}`);
+    return { ok: true };
+  });
   http.post('/api/ops/logout', async (_r, reply) => reply.header('set-cookie', `${COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`).send({ ok: true }));
 
   await http.register(async (ops) => {
-    const who = new WeakMap<FastifyRequest, string>();
+    const who = new WeakMap<FastifyRequest, string>(), guests = new WeakSet<FastifyRequest>();
     ops.addHook('preHandler', async (req, reply) => {
       const s = session(req);
       if (!s) return reply.code(401).send({ error: { code: 'LOGIN', message: 'Please sign in' } });
-      who.set(req, s);
+      // Listed by what a guest may do, so a new route is closed to them until someone decides otherwise.
+      if (isGuest(s) && req.method !== 'GET' && !GUEST_MAY.test(req.routeOptions.url ?? '')) return reply.code(403).send({ error: { code: 'GUEST', message: 'Guests can’t do this. Sign in with the desk password.' } });
+      who.set(req, isGuest(s) ? 'Guest' : s); if (isGuest(s)) guests.add(req);
     });
     const mine = async (id: string) => { const { conv } = await convs.load(id); if (conv.tenant_id !== pilotTenant || conv.channel !== 'web') throw new NotFound('Conversation not found'); return conv; };
     type Id = { Params: { id: string } };
 
-    ops.get('/me', async (req) => ({ name: who.get(req), pilotConfigured: !!pilotTenant, llm: llm?.model ?? null, voice: !voiceReady(cfg) ? null : cfg.VOICE_TEST_NUMBER ? 'test' : 'live' }));
+    ops.get('/me', async (req) => ({ name: who.get(req), guest: guests.has(req), pilotConfigured: !!pilotTenant, llm: llm?.model ?? null, voice: !voiceReady(cfg) || guests.has(req) ? null : cfg.VOICE_TEST_NUMBER ? 'test' : 'live' }));
     ops.get('/conversations', async (req) => {
       const s = z.string().max(80).optional().transform((v) => v?.trim() || undefined);
       const q = z.object({ status: s, reason: s, brand: s, lang: s, q: s, page: z.coerce.number().int().min(1).max(1000).default(1) }).parse(req.query);
@@ -163,7 +176,7 @@ export async function buildApp({ cfg, db, llm, clock = systemClock, tmsOverrides
       await db.query(`INSERT INTO kv(key, value) VALUES ('outreach', $1) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=now()`, [JSON.stringify({ mode, by: who.get(req) })]);
       return { mode };
     });
-    ops.get<Id>('/conversations/:id', async (req) => { await mine(req.params.id); const d = await views.detail(req.params.id); if (!d) throw new NotFound('Conversation not found'); await db.query('UPDATE conversations SET unread=0 WHERE id=$1', [req.params.id]); return d; });
+    ops.get<Id>('/conversations/:id', async (req) => { await mine(req.params.id); const d = await views.detail(req.params.id); if (!d) throw new NotFound('Conversation not found'); await db.query('UPDATE conversations SET unread=0 WHERE id=$1', [req.params.id]); return { ...d, next: await convs.nextStep(req.params.id) }; });
     ops.post<Id>('/conversations/:id/takeover', async (req) => { await mine(req.params.id); await convs.takeover(req.params.id, who.get(req)!); return { ok: true }; });
     ops.post<Id>('/conversations/:id/release', async (req) => { await mine(req.params.id); await convs.release(req.params.id); return { ok: true }; });
     ops.post<Id>('/conversations/:id/messages', async (req) => { await mine(req.params.id); const { text } = TextBody.parse(req.body); if (!text.trim()) throw new Conflict('Write a message first'); return convs.opsSend(req.params.id, text.trim(), who.get(req)!); });
@@ -180,9 +193,17 @@ export async function buildApp({ cfg, db, llm, clock = systemClock, tmsOverrides
     ops.post('/test-ndr', async (req) => {
       if (!pilotTenant) throw new Conflict('Set TMS_API_KEY first');
       const b = z.object({ reason_code: z.enum(['CUSTOMER_NOT_REACHABLE', 'ADDRESS_ISSUE', 'FUTURE_DELIVERY_REQUESTED', 'CUSTOMER_REFUSED', 'COD_NOT_READY']), language: z.enum(['en', 'hi', 'hinglish', 'ta']), customer_name: z.string().trim().min(1).max(60) }).parse(req.body);
+      if (guests.has(req)) {
+        const now = Date.now(), made = (guestMade.get(req.ip) ?? []).filter((t) => t > now - 600_000);
+        if (made.length >= 10) throw new Conflict('Guests can create 10 test NDRs every 10 minutes. Please wait a little.');
+        if (guestMade.size > 5_000) guestMade.clear();
+        guestMade.set(req.ip, [...made, now]);
+      }
       const n = await (await tenants.client(pilotTenant)).createTestNdr(b);
-      await convs.upsertNdr(pilotTenant, n, 'test');
+      // A guest's test never rings the owner's phone by itself.
+      await convs.upsertNdr(pilotTenant, n, guests.has(req) ? 'guest' : 'test');
       const { conv } = await convs.start(pilotTenant, n.ndr_id, 'web', 'ops');
+      await convs.hurryTest(conv.id);
       return { id: conv.id, chat_token: conv.chat_token };
     });
     ops.get('/brands', async () => {

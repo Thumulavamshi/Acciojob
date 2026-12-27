@@ -24,7 +24,7 @@ export class ConsoleQueries {
       this.db.query<Record<string, unknown>>(
         `SELECT n.ndr_id, n.awb, n.brand, n.reason_code, n.city, n.customer_name, n.item, n.cod_amount, n.attempted_at, n.attempt_no, c.id, c.status, c.outcome, c.lang, c.ops_reason, c.assignee, c.unread, c.updated_at, c.reminded_at,
           (SELECT m.text FROM messages m WHERE m.conversation_id=c.id ORDER BY m.id DESC LIMIT 1) AS last_text, (SELECT m.sender FROM messages m WHERE m.conversation_id=c.id ORDER BY m.id DESC LIMIT 1) AS last_sender
-         ${from} ORDER BY (c.status='needs_ops') DESC NULLS LAST, c.updated_at DESC NULLS LAST, n.attempted_at DESC LIMIT ${PAGE} OFFSET ${(f.page - 1) * PAGE}`, p),
+         ${from} ORDER BY c.updated_at DESC NULLS LAST, n.attempted_at DESC LIMIT ${PAGE} OFFSET ${(f.page - 1) * PAGE}`, p),
       this.db.query<{ n: number }>(`SELECT count(*) AS n ${from}`, p)]);
     return { rows: rows.map((r) => ({ ...r, last_text: String(r.last_text ?? '').slice(0, 140) })), total: total[0]!.n, page: f.page, pageSize: PAGE };
   }
@@ -41,7 +41,7 @@ export class ConsoleQueries {
 
   async detail(id: string) {
     const c = (await this.db.query<Record<string, unknown>>(
-      `SELECT c.id, c.status, c.outcome, c.lang, c.ops_reason, c.assignee, c.chat_token, c.created_at, c.resolved_at, c.reminded_at, c.next_nudge_at, c.state->'booked' AS booked, n.ndr_id, n.awb, n.brand, n.reason_code, n.remark, n.attempt_no, n.attempted_at, n.source = 'test' AS is_test,
+      `SELECT c.id, c.status, c.outcome, c.lang, c.ops_reason, c.assignee, c.chat_token, c.created_at, c.resolved_at, c.reminded_at, c.next_nudge_at, c.state->'booked' AS booked, n.ndr_id, n.awb, n.brand, n.reason_code, n.remark, n.attempt_no, n.attempted_at, n.source IN ('test','guest') AS is_test,
         n.payment_mode, n.cod_amount, n.item, n.customer_name, n.phone, n.line1, n.landmark, n.city, n.pincode FROM conversations c JOIN ndrs n ON n.tenant_id=c.tenant_id AND n.ndr_id=c.ndr_id WHERE c.id=$1 AND c.tenant_id=$2`, [id, this.tenantId ?? '']))[0];
     if (!c) return undefined;
     const [messages, timeline, writes, cost] = await Promise.all([
